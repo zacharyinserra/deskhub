@@ -12,7 +12,9 @@ import pathlib
 import subprocess
 import sys
 
-COMPANION_DIR = pathlib.Path(__file__).resolve().parents[1]
+from .appdirs import FROZEN, app_dir, default_config, hidden_python
+
+COMPANION_DIR = app_dir()
 LINK_NAME = "Desk Hub companion.lnk"
 
 
@@ -26,9 +28,8 @@ def link_path() -> pathlib.Path:
 
 
 def pythonw() -> pathlib.Path:
-    """pythonw.exe next to the Python running this (the project's .venv under uv)."""
-    here = pathlib.Path(sys.executable).with_name("pythonw.exe")
-    return here if here.is_file() else COMPANION_DIR / ".venv" / "Scripts" / "pythonw.exe"
+    """pythonw.exe next to the Python running this (the project's .venv under uv), or deskhub.exe."""
+    return hidden_python()
 
 
 def installed() -> bool:
@@ -37,12 +38,12 @@ def installed() -> bool:
 
 def install(config: pathlib.Path | None = None) -> pathlib.Path:
     """Create (or refresh) the Startup shortcut. Returns its path."""
-    config = (config or COMPANION_DIR / "config.toml").resolve()
+    config = (config or default_config()).resolve()
     link = link_path()
     link.parent.mkdir(parents=True, exist_ok=True)
     # Paths travel in environment variables, so no quoting games in the script.
     env = {**os.environ, "DH_LINK": str(link), "DH_EXE": str(pythonw()),
-           "DH_ARGS": f'-m deskhub --tray --config "{config}"', "DH_DIR": str(COMPANION_DIR)}
+           "DH_ARGS": ("" if FROZEN else "-m deskhub ") + f'--tray --config "{config}"', "DH_DIR": str(COMPANION_DIR)}
     script = ("$s = (New-Object -ComObject WScript.Shell).CreateShortcut($env:DH_LINK); "
               "$s.TargetPath = $env:DH_EXE; $s.Arguments = $env:DH_ARGS; "
               "$s.WorkingDirectory = $env:DH_DIR; $s.Description = 'Desk Hub companion'; "

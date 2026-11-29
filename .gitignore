@@ -9,3 +9,5 @@ __pycache__/
 backup/
 .omc/
 *.log
+companion/release/build/
+companion/release/dist/

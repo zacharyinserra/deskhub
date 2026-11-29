@@ -11,9 +11,10 @@ import subprocess
 import sys
 import threading
 
+from ..appdirs import console_python, repo_file
 from ..calendars_cli import load, write
 
-FIRMWARE_DIR = pathlib.Path(__file__).resolve().parents[3] / "firmware"
+FIRMWARE_DIR = repo_file("firmware")
 _HEX = re.compile(r"#[0-9a-fA-F]{6}")
 _HOST = re.compile(r"[\w.\-:]+")
 
@@ -133,7 +134,7 @@ def hooks_install(path, args):
     from ..setup_cli import INSTALLER
 
     remove = bool(args.get("remove"))
-    r = subprocess.run([sys.executable, str(INSTALLER), "hooks", *(["--remove"] if remove else [])],
+    r = subprocess.run([str(console_python()), str(INSTALLER), "hooks", *(["--remove"] if remove else [])],
                        capture_output=True, text=True, encoding="utf-8", errors="replace",
                        creationflags=subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0)
     if r.returncode != 0:
@@ -351,8 +352,7 @@ def open_terminal(path, args):
     cmd = tools.get(str(args.get("tool")))
     if not cmd:
         raise ActionError("unknown tool")
-    py = pathlib.Path(sys.executable).with_name("python.exe")
-    subprocess.Popen([str(py if py.is_file() else sys.executable), "-m", cmd[0], "--config", str(path), *cmd[1:]],
+    subprocess.Popen([str(console_python()), "-m", cmd[0], "--config", str(path), *cmd[1:]],
                      cwd=str(pathlib.Path(path).parent),
                      creationflags=subprocess.CREATE_NEW_CONSOLE if sys.platform == "win32" else 0)
     return {"message": "Opened in a new window. Reload this page when you're done there."}
@@ -520,7 +520,7 @@ class FlashJob:
             if self.proc and self.proc.poll() is None:
                 raise ActionError("a build is already running")
             self.lines, self.result = [], None
-            cmd = [sys.executable, "-m", "deskhub.flash_cli", "--config", str(config_path),
+            cmd = [str(console_python()), "-m", "deskhub.flash_cli", "--config", str(config_path),
                    "--firmware", str(FIRMWARE_DIR)]
             if port:
                 cmd += ["--port", port]

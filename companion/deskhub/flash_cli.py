@@ -15,8 +15,9 @@ import tomllib
 
 import httpx
 
-FIRMWARE_DIR = pathlib.Path(__file__).resolve().parents[2] / "firmware"
-COMPANION_DIR = pathlib.Path(__file__).resolve().parents[1]
+from .appdirs import default_config, repo_file
+
+FIRMWARE_DIR = repo_file("firmware")
 
 # What a Wi-Fi install can come back with.
 OK, DENIED, NO_ANSWER, UNREACHABLE, NO_OTA, BAD_TOKEN, FAILED = range(7)
@@ -123,7 +124,7 @@ def main():
     ap.add_argument("--usb", action="store_true", help="flash over USB even if Wi-Fi would work")
     ap.add_argument("--no-build", action="store_true", help="send the last build without building")
     ap.add_argument("--port", help="COM port for USB (found automatically when only one board is plugged in)")
-    ap.add_argument("--config", default=str(COMPANION_DIR / "config.toml"))
+    ap.add_argument("--config", default=str(default_config()))
     ap.add_argument("--firmware", default=str(FIRMWARE_DIR))
     ap.add_argument("--board-token", help=argparse.SUPPRESS)   # the board's token, when config.toml's is new
     args = ap.parse_args()

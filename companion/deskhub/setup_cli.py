@@ -24,6 +24,7 @@ import httpx
 import tomlkit
 
 from .__main__ import find_config
+from .appdirs import bundle_dir, console_python
 from .pages import ALL_PAGES, PAGE_LABELS, enabled_pages
 
 GEOCODE_URL = "https://geocoding-api.open-meteo.com/v1/search"
@@ -280,7 +281,7 @@ def step_live_limits(config_path: pathlib.Path):
 
 
 CLAUDE_SETTINGS = pathlib.Path.home() / ".claude" / "settings.json"
-INSTALLER = pathlib.Path(__file__).resolve().parent.parent / "install_claude.py"
+INSTALLER = bundle_dir() / "install_claude.py"
 
 
 def hook_events_installed() -> set[str]:
@@ -300,7 +301,7 @@ def hook_events_wanted() -> set[str]:
 
 
 def run_installer(*args: str) -> bool:
-    return subprocess.run([sys.executable, str(INSTALLER), *args]).returncode == 0
+    return subprocess.run([str(console_python()), str(INSTALLER), *args]).returncode == 0
 
 
 def step_alerts(config_path: pathlib.Path):

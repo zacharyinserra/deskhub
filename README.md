@@ -778,6 +778,11 @@ docs/        screenshots
 - **Tests**: in `companion/`, `uv run python tests/run_all.py` runs every `tests/test_*.py` and lists any that fail; each one also runs on its own. The calendar test starts a local CalDAV server, the printer test uses a tiny local MQTT broker and needs no printer, and `test_setup.py` looks up cities on Open-Meteo, so it needs the internet.
 - **Without the board**: `uv run python tests/fake_hub.py --seconds 10` speaks the board's side of the protocol and checks every message. In a second terminal, run `uv run python -m deskhub --config tests/test_config.toml`.
 - **Debug endpoints**: `/screenshot`, `/tap` and `/perf` on the board; see [How it works](#how-it-works).
+- **Release build**: `powershell -ExecutionPolicy Bypass -File companion\release\build.ps1` packs the companion with PyInstaller into `companion/release/dist/`. The version comes from `companion/pyproject.toml`.
+  - `DeskHub-<version>-portable.zip`: unzip anywhere and run `deskhub.exe --tray`. It keeps `config.toml` next to the exe (delete the `portable` file to use `%APPDATA%\DeskHub` instead).
+  - `DeskHub-<version>-setup.exe`: per-user installer (no admin) to `%LOCALAPPDATA%\Programs\DeskHub`, with Start menu entries and an optional start-with-Windows shortcut. Its `config.toml` lives in `%APPDATA%\DeskHub` and survives uninstalling. Building it needs [Inno Setup 6](https://jrsoftware.org/isinfo.php) (`winget install JRSoftware.InnoSetup`); without it the script makes only the zip.
+  - Both have `deskhub.exe` (the companion, no console) and `deskhub-cli.exe` for the tools: `deskhub-cli setup`, `config`, `calendars`, `printers`, `games`, `flash`, `install`. State under `~/.deskhub` and passwords in the Windows credential store are shared with a source checkout.
+  - Building and flashing firmware needs this repo and ESP-IDF, so a release shows the board's firmware settings as unavailable. No firmware image is bundled, since it would carry your Wi-Fi password.
 
 ### Hardware notes (4.3B)
 

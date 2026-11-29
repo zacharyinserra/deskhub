@@ -71,9 +71,11 @@ def release_instance():
 
 
 def find_config(arg: str | None) -> pathlib.Path:
-    candidates = [pathlib.Path(arg)] if arg else [
+    from .appdirs import FROZEN, default_config
+
+    candidates = [pathlib.Path(arg)] if arg else [default_config()] if FROZEN else [
         pathlib.Path.cwd() / "config.toml",
-        pathlib.Path(__file__).resolve().parent.parent / "config.toml",
+        default_config(),
     ]
     for p in candidates:
         if p.is_file():

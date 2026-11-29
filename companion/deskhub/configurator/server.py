@@ -16,13 +16,14 @@ import threading
 import tomllib
 from typing import Callable
 
+from ..appdirs import FROZEN, bundle_dir, repo_file
 from . import actions, model
 
 log = logging.getLogger(__name__)
 
 STATIC = pathlib.Path(__file__).resolve().parent / "static"
 # The board's fonts, so the preview looks like the board (present in a checkout of the repo).
-FONTS = pathlib.Path(__file__).resolve().parents[3] / "firmware" / "main" / "fonts"
+FONTS = bundle_dir() / "fonts" if FROZEN else repo_file("firmware/main/fonts")
 DISCOVERY = pathlib.Path.home() / ".deskhub" / "configurator.json"
 TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8",
          ".css": "text/css; charset=utf-8", ".ttf": "font/ttf", ".svg": "image/svg+xml"}

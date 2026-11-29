@@ -31,6 +31,14 @@ HOOK_EVENTS = ["Notification", "PermissionRequest", "PreToolUse", "UserPromptSub
 HOOK_MATCHERS = {"PreToolUse": "AskUserQuestion|ExitPlanMode"}
 
 
+def bridge_python() -> str:
+    """The program Claude Code runs the bridge scripts with: this Python, or deskhub-cli.exe."""
+    exe = pathlib.Path(sys.executable)
+    if getattr(sys, "frozen", False):
+        exe = exe.with_name("deskhub-cli.exe")
+    return exe.as_posix()
+
+
 def load() -> dict:
     return json.loads(SETTINGS.read_text(encoding="utf-8")) if SETTINGS.is_file() else {}
 
@@ -56,7 +64,7 @@ def install_statusline():
     backup()
     STATE.write_text(json.dumps({"statusLine": current}), encoding="utf-8")
 
-    py = pathlib.Path(sys.executable).as_posix()
+    py = bridge_python()
     cmd = f'"{py}" "{BRIDGE.as_posix()}"'
     if current and current.get("type") == "command" and current.get("command"):
         wrapped = current["command"].replace('"', '\\"')
@@ -117,7 +125,7 @@ def install_hooks():
     settings = load()
     backup()
     _strip_hooks(settings)  # re-running replaces our entries instead of duplicating them
-    py = pathlib.Path(sys.executable).as_posix()
+    py = bridge_python()
     hooks = settings.setdefault("hooks", {})
     for event in HOOK_EVENTS:
         cmd = f'"{py}" "{HOOK_BRIDGE.as_posix()}" {event}'

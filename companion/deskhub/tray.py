@@ -141,8 +141,9 @@ class Tray:
                 os.startfile(self.config_path)
             elif cmd == 2:
                 # Setup asks questions, so it gets a console of its own.
-                py = pathlib.Path(sys.executable).with_name("python.exe")
-                subprocess.Popen([str(py if py.is_file() else sys.executable), "-m", "deskhub.setup_cli",
+                from .appdirs import console_python
+
+                subprocess.Popen([str(console_python()), "-m", "deskhub.setup_cli",
                                   "--config", str(self.config_path)],
                                  cwd=str(self.config_path.parent), creationflags=subprocess.CREATE_NEW_CONSOLE)
             elif cmd == 3:
