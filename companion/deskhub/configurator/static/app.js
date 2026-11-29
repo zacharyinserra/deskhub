@@ -221,10 +221,11 @@ function startDrag(e, board, g, mode, index, widget) {
   const start = toBoard(e);
   const grab = it ? g.cellAt(start.x, start.y) : null;
   const ghost = h("div", { class: "ghost", hidden: true });
-  board.append(ghost);
+  const ghost2 = h("div", { class: "ghost", hidden: true });   // where the other widget goes in a swap
+  board.append(ghost, ghost2);
   const srcEl = e.currentTarget;
   srcEl.setPointerCapture(e.pointerId);
-  let cand = null, moved = false;
+  let cand = null, moved = false, swap = null;
 
   const onMove = (ev) => {
     const p = toBoard(ev);
@@ -232,6 +233,22 @@ function startDrag(e, board, g, mode, index, widget) {
     if (!moved) return;
     if (it && mode === "move") srcEl.classList.add("dragging");
     const c = g.cellAt(p.x, p.y);
+    swap = null;
+    ghost2.hidden = true;
+    // Dropping a widget onto another one trades their places, when both still fit.
+    const j = it && mode === "move" && c.inside ? grid.findIndex((o, k) => k !== index &&
+      c.x >= o.x && c.x < o.x + o.w && c.y >= o.y && c.y < o.y + o.h) : -1;
+    for (const [a, b] of j >= 0 ? swapPlaces(it, grid[j]) : []) {
+      if (!gridProblem(grid.map((o, k) => (k === index ? a : k === j ? b : o)))) {
+        swap = { j, a, b };
+        cand = a;
+        ghost.hidden = ghost2.hidden = false;
+        ghost.classList.remove("bad");
+        Object.assign(ghost.style, px(g.rect(a.x, a.y, a.w, a.h)));
+        Object.assign(ghost2.style, px(g.rect(b.x, b.y, b.w, b.h)));
+        return;
+      }
+    }
     if (mode === "resize") {
       cand = { ...it, w: nearest(m.widths, c.x - it.x + 1), h: nearest(m.heights, c.y - it.y + 1) };
     } else if (!c.inside) {
@@ -251,12 +268,15 @@ function startDrag(e, board, g, mode, index, widget) {
     srcEl.removeEventListener("pointerup", onUp);
     srcEl.removeEventListener("pointercancel", onUp);
     ghost.remove();
+    ghost2.remove();
     srcEl.classList.remove("dragging");
     if (!moved) {
       if (it) update(() => { selWidget = index; });
       return;
     }
-    if (it && mode === "move" && !cand) {
+    if (swap) {
+      update(() => { grid[index] = swap.a; grid[swap.j] = swap.b; selWidget = index; });
+    } else if (it && mode === "move" && !cand) {
       update(() => { grid.splice(index, 1); selWidget = -1; });   // dragged off the board
     } else if (cand && fits(grid, index, cand)) {
       update(() => {
@@ -268,6 +288,21 @@ function startDrag(e, board, g, mode, index, widget) {
   srcEl.addEventListener("pointermove", onMove);
   srcEl.addEventListener("pointerup", onUp);
   srcEl.addEventListener("pointercancel", onUp);
+}
+
+// Ways to trade places between widgets p and q, as [new p, new q]: each takes the other's corner,
+// or, when they share a row (or column) but differ in size, they keep that span and swap order in it.
+function swapPlaces(p, q) {
+  const out = [[{ ...p, x: q.x, y: q.y }, { ...q, x: p.x, y: p.y }]];
+  if (p.y === q.y && p.h === q.h) {
+    const x0 = Math.min(p.x, q.x);
+    out.push(p.x < q.x ? [{ ...p, x: x0 + q.w }, { ...q, x: x0 }] : [{ ...p, x: x0 }, { ...q, x: x0 + p.w }]);
+  }
+  if (p.x === q.x && p.w === q.w) {
+    const y0 = Math.min(p.y, q.y);
+    out.push(p.y < q.y ? [{ ...p, y: y0 + q.h }, { ...q, y: y0 }] : [{ ...p, y: y0 }, { ...q, y: y0 + p.h }]);
+  }
+  return out;
 }
 
 function widgetKey(e, i) {
@@ -338,7 +373,7 @@ function renderHome() {
         h("p", { class: "hint" }, "Drag to move it, drag its corner to resize. Arrow keys move it too.")));
   }
   side.append(h("h3", {}, "Not on Home"), palette,
-    h("p", { class: "hint" }, "Drag one onto a free spot. To remove a widget, use its trash can or drag it off the board."));
+    h("p", { class: "hint" }, "Drag one onto a free spot. Drop a widget on another to swap them. To remove one, use its trash can or drag it off the board."));
 
   return [
     h("h2", {}, "Home layout"),
