@@ -72,4 +72,9 @@ with tempfile.TemporaryDirectory() as d:
 
 check(claude_live.renew_signin(None) is False, "no claude CLI: nothing to run")
 
+env = claude_live.plain_env({"PATH": "x", "CLAUDECODE": "1", "CLAUDE_CODE_SDK_HAS_HOST_AUTH_REFRESH": "1",
+                             "ANTHROPIC_BASE_URL": "u", "CLAUDE_AGENT_SDK_VERSION": "1", "CLAUDE_CONFIG_DIR": "c"})
+check(env == {"PATH": "x", "CLAUDE_CONFIG_DIR": "c"},
+      f"renew runs without a parent Claude Code session's variables: {sorted(env)}")
+
 print("\nPROBLEMS:" if problems else "\nOK", problems if problems else "")

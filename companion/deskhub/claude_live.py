@@ -18,6 +18,7 @@ percentages, the same lookup Claude's own apps use to draw their usage bars.
 import datetime as dt
 import json
 import logging
+import os
 import pathlib
 import shutil
 import subprocess
@@ -45,6 +46,19 @@ def find_claude() -> str | None:
     return None
 
 
+def plain_env(env=None) -> dict:
+    """The environment without a parent Claude Code session's variables. When the
+    companion was started from inside Claude Code (a terminal or desktop session),
+    it inherits CLAUDECODE, CLAUDE_CODE_* and ANTHROPIC_*; with those, the child
+    `claude` defers its sign-in to that host and exits 0 without renewing."""
+    env = dict(os.environ if env is None else env)
+    for k in list(env):
+        u = k.upper()
+        if u == "CLAUDECODE" or u.startswith(("CLAUDE_CODE_", "CLAUDE_AGENT_SDK_", "ANTHROPIC_")):
+            del env[k]
+    return env
+
+
 def renew_signin(claude: str | None) -> bool:
     """Ask Claude Code to renew its sign-in. `claude auth status` refreshes an
     expired token and writes it back to the credentials file itself; it sends no
@@ -54,6 +68,7 @@ def renew_signin(claude: str | None) -> bool:
         return False
     try:
         r = subprocess.run([claude, "auth", "status"], capture_output=True, timeout=60,
+                           stdin=subprocess.DEVNULL, env=plain_env(),
                            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0) if sys.platform == "win32" else 0)
     except (OSError, subprocess.SubprocessError) as e:
         log.warning("live Claude limits: `%s auth status` failed (%s)", claude, type(e).__name__)
@@ -119,6 +134,10 @@ class LiveLimits:
             # Rejected or expired: have Claude Code renew it, then read it again.
             if not renewed and self._try_renew():
                 return self._token(renewed=True)
+            if renewed:
+                self._note("norenew", "`claude auth status` ran but the sign-in is still expired; "
+                           "paused until Claude Code renews it (use `claude` once)")
+                return None
             self._note("expired", "sign-in expired; paused until Claude Code renews it (use `claude` once)")
             return None
         return token
