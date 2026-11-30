@@ -30,15 +30,21 @@ check("no such widget" in grid_problem([G("radio", 0, 0, 1, 1)])[0], "unknown wi
 
 placed, left = place([("events", 2, 3), ("clock", 3, 1), ("stats", 3, 1), ("net", 1, 1), ("weather", 2, 1)])
 check(placed[:3] == [G("events", 0, 0, 2, 3), G("clock", 2, 0, 3, 1), G("stats", 2, 1, 3, 1)], f"placed in order: {placed}")
-check(G("net", 2, 2, 1, 1) in placed and G("weather", 3, 2, 2, 1) in placed and not left, "fills the last row")
+check(G("internet", 2, 2, 1, 1) in placed and G("weather", 3, 2, 2, 1) in placed and not left, "fills the last row")
 _, left = place([("media", 5, 1), ("game", 5, 1), ("printer", 5, 1), ("stats", 1, 1)])
 check(left == ["stats"], "a full grid leaves the rest out")
 
 check(columns_to_grid(["weather", "stats", "claude"], ["net", "printer", "game"]) ==
-      [G("weather", 0, 0, 3, 1), G("stats", 0, 1, 3, 1), G("claude", 0, 2, 3, 1),
-       G("net", 3, 0, 2, 1), G("printer", 3, 1, 2, 1), G("game", 3, 2, 2, 1)], "two columns become 3 + 2 wide")
-check(columns_to_grid(["claude", "events"], []) == [G("claude", 0, 0, 3, 1), G("events", 0, 1, 3, 2)],
+      [G("weather", 0, 0, 3, 1), G("stats", 0, 1, 3, 1), G("ai", 0, 2, 3, 1),
+       G("internet", 3, 0, 2, 1), G("printer", 3, 1, 2, 1), G("game", 3, 2, 2, 1)],
+      "two columns become 3 + 2 wide and normalize legacy widget aliases")
+check(columns_to_grid(["claude", "events"], []) == [G("ai", 0, 0, 3, 1), G("events", 0, 1, 3, 2)],
       "Up next at the bottom of a column takes the rest")
+
+wire = home_message({"home": {"header": True, "grid": [G("ai", 0, 0, 3, 1), G("internet", 3, 0, 2, 1)]}})
+check(wire["grid"] == [G("claude", 0, 0, 3, 1), G("net", 3, 0, 2, 1)]
+      and wire["left"] == ["claude"] and wire["right"] == ["net"],
+      f"wire message keeps legacy tokens for unflashed boards: {wire}")
 
 cfg = {"home": {"header": False, "grid": [
     {"widget": "Weather", "x": 0, "y": 0, "w": 2, "h": 1},
@@ -78,8 +84,9 @@ check(saved == [G("weather", 0, 0, 2, 1), G("events", 2, 0, 2, 2)], f"undo and c
 # Navigation bar order follows [pages] enabled; Home leads; unknown names and repeats go.
 from deskhub.pages import enabled_pages, layout_message
 
-ordered = enabled_pages({"pages": {"enabled": ["shortcuts", "github", "Stats", "bogus", "home", "stats"]}})
-check(ordered == ["home", "shortcuts", "github", "stats"], f"pages in listed order: {ordered}")
+ordered = enabled_pages({"pages": {"enabled": ["shortcuts", "github", "Stats", "bogus", "home", "stats", "network"]}})
+check(ordered == ["home", "shortcuts", "github", "stats", "internet"], f"pages in listed order: {ordered}")
+check("internet" not in enabled_pages({"internet": {"enabled": False}}), "[internet] enabled=false hides internet page")
 msg = layout_message({"pages": {"enabled": ["timer", "ai"]}})
 check(msg["pages"] == ["home", "timer", "ai"] and msg["ordered"] is True, f"layout sends the order: {msg}")
 default = enabled_pages({"printers": [{}], "games": [{}]})

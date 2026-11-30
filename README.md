@@ -37,7 +37,7 @@ The board runs custom firmware (ESP-IDF + LVGL). A small Python app on your Wind
 - [Plex and Jellyfin](#plex-and-jellyfin)
 - [Customizing Home](#customizing-home)
 - [3D printer](#3d-printer)
-- [Claude Code usage](#claude-code-usage), [Codex](#codex) and [Waiting alerts](#waiting-alerts)
+- [Claude Code usage](#claude-code-usage), [Codex](#codex), [Antigravity](#antigravity) and [Waiting alerts](#waiting-alerts)
 - [Shortcuts](#shortcuts)
 - [Troubleshooting](#troubleshooting)
 - [How it works](#how-it-works)
@@ -50,12 +50,12 @@ The board runs custom firmware (ESP-IDF + LVGL). A small Python app on your Wind
 | --- | --- | --- |
 | Home | Clock, date, Claude limits, next events, weather, now playing, CPU/GPU/RAM | everything below |
 | PC stats | CPU, GPU, RAM and VRAM gauges, GPU temperature, a one-minute history chart, network and disk | companion |
-| AI | Claude Code or Codex 5-hour and weekly limits with reset times, tokens today, a 7-day chart, usage per model | companion, from Claude Code or Codex |
+| AI | Claude Code, Codex or Antigravity 5-hour and weekly limits with reset times, tokens today, a 7-day chart, usage per model | companion, from Claude Code, Codex or Antigravity |
 | Calendar | Up to 16 upcoming events, grouped by day, from the next 7 days or as many as you set | companion, from Google, Apple iCloud, Outlook or any ICS feed |
 | Weather | Current conditions, the next 24 hours and 6 days | the board itself, from [Open-Meteo](https://open-meteo.com) |
 | Media | Whatever Windows lists as playing (Spotify, YouTube in a browser, VLC…) with the cover, a seek bar and controls; with nothing playing on the PC, what plays on your [Plex or Jellyfin server](#plex-and-jellyfin) | companion |
 | Shortcuts | Up to 16 buttons: key combos, apps, folders, URLs, volume, media, lock PC | companion |
-| 3D printer | Print state, progress, temperatures and filament colours for up to 4 printers: Bambu Lab, Klipper, Prusa, OctoPrint, Flashforge, Elegoo, Snapmaker, Anycubic, Creality (optional) | companion, over the local network (Bambu also through its cloud) |
+| 3D printer | Print state, progress, temperatures and filament colors for up to 4 printers: Bambu Lab, Klipper, Prusa, OctoPrint, Flashforge, Elegoo, Snapmaker, Anycubic, Creality (optional) | companion, over the local network (Bambu also through its cloud) |
 | Games | The Steam game you're playing with its cover and session time, your five most recent games, and a tap to launch one (optional) | companion, from Steam's local files |
 | Stats: Internet view | Online status, latency, jitter and packet loss with a one-minute chart, uptime and the last drop, data used today and this month, and an on-demand speed test | companion |
 | Timer | Countdown with presets from 1 to 45 minutes, pause and reset, and a full-screen "Time's up" card. The time left shows on its sidebar tab | the board itself, works without the PC |
@@ -114,18 +114,17 @@ It asks these questions in order. When you run it again, each answer you gave be
 3. **Units**: two yes/no questions. The first asks "Fahrenheit and mph", which defaults to yes for US cities. The second asks "24-hour clock".
 4. **Calendars**: setup asks whether you want to add Google or Apple calendars now. See [Calendars](#calendars).
 5. **3D printers**: whether to add or change 3D printers. See [3D printer](#3d-printer).
-6. **Games**: whether to add games that aren't on Steam, such as Minecraft. See [Games that aren't on Steam](#games-that-arent-on-steam).
-7. **Shortcuts**: whether to add, change, move or remove the buttons on the Shortcuts page. See [Shortcuts](#shortcuts).
-8. **Pages**: a yes/no for each page, to choose which ones the sidebar shows (Home is always shown), then where the navigation bar goes: `left`, `right` or `bottom`. Moving it restarts the board once so every page is laid out for the new space; with the bar along the bottom, pages use a slightly more compact layout.
-9. **Home screen**: whether the time and date go in a slim top bar, then whether to keep the current layout. To change it, add widgets one at a time with a size each; `undo` takes the last one off and `clear` starts over. See [Customizing Home](#customizing-home).
-10. **Screen sleep and night mode**: whether the board goes dark (`off`), shows a dim clock (`clock`) or stays as it is (`none`) while the PC's screen sleeps, then night-mode hours such as `23:00-07:00` (or `off`) and what it shows at night. See [When the PC sleeps](#when-the-pc-sleeps).
-11. **Internet**: how often to run a speed test (`0`, the default, runs one only when you tap the button) and whether to show your public IP. See [Internet](#internet).
-12. **GitHub**: whether to add a token for the contribution chart, whether to show the GitHub page, then whether to put the chart on Home. See [GitHub contributions](#github-contributions).
-13. **Claude Code limits**: whether to turn on live limits. See [Claude Code usage](#claude-code-usage).
-14. **Waiting alerts**: whether the board shows when a Claude Code session is waiting for you. Setup offers to add the hooks to Claude Code's settings, update hooks from an older version, or remove them when you turn alerts off. See [Waiting alerts](#waiting-alerts).
-15. **AI agent**: which agent the AI page shows: `auto`, `claude` or `codex`.
-16. **Build and flash**: setup asks before it builds. Once the board runs Desk Hub, the new firmware goes over Wi-Fi and the board asks you to tap **Install**. The first time, or when Wi-Fi can't work, it uses USB: setup finds the board's port, or asks for the COM port if it can't tell (Device Manager lists it under *Ports*). The first build takes a few minutes.
-17. **Start with Windows**: whether the companion starts by itself, hidden, when you sign in. See [Start the companion with Windows](#start-the-companion-with-windows).
+6. **Media servers**: whether to add a Plex or Jellyfin server. See [Plex and Jellyfin](#plex-and-jellyfin).
+7. **Games**: whether to add games that aren't on Steam, such as Minecraft. See [Games that aren't on Steam](#games-that-arent-on-steam).
+8. **Shortcuts**: whether to add, change, move or remove the buttons on the Shortcuts page. See [Shortcuts](#shortcuts).
+9. **Pages**: a yes/no for each page, to choose which ones the sidebar shows (Home is always shown), then where the navigation bar goes: `left`, `right` or `bottom`. Moving it restarts the board once so every page is laid out for the new space; with the bar along the bottom, pages use a slightly more compact layout.
+10. **Home screen**: whether the time and date go in a slim top bar, then whether to keep the current layout. To change it, add widgets one at a time with a size each; `undo` takes the last one off and `clear` starts over. See [Customizing Home](#customizing-home).
+11. **Screen sleep and night mode**: whether the board goes dark (`screen_off`), shows a dim clock (`clock`) or stays as it is (`none`) while the PC's screen sleeps, how many idle minutes before turning the screen off (`0` = never), then night-mode hours such as `23:00-07:00` (or `off`) and what it shows at night. See [When the PC sleeps](#when-the-pc-sleeps).
+12. **Internet**: how often to run a speed test (`0`, the default, runs one only when you tap the button) and whether to show your public IP. See [Internet](#internet).
+13. **GitHub**: whether to add a token for the contribution chart, whether to show the GitHub page, then whether to put the chart on Home. See [GitHub contributions](#github-contributions).
+14. **AI**: which agent the AI page shows (`auto`, `claude` or `codex`), followed by the settings for that agent: live limits and waiting-alert hooks for Claude Code, or the session folder for Codex. See [Claude Code usage](#claude-code-usage), [Codex](#codex) and [Waiting alerts](#waiting-alerts).
+15. **Build and flash**: setup asks before it builds. Once the board runs Desk Hub, the new firmware goes over Wi-Fi and the board asks you to tap **Install**. The first time, or when Wi-Fi can't work, it uses USB: setup finds the board's port, or asks for the COM port if it can't tell (Device Manager lists it under *Ports*). The first build takes a few minutes.
+16. **Start with Windows**: whether the companion starts by itself, hidden, when you sign in. See [Start the companion with Windows](#start-the-companion-with-windows).
 
 Setup also creates `companion/config.toml` and gives the board and the companion a shared random token, so they can trust each other.
 
@@ -147,20 +146,20 @@ uv run deskhub-setup calendar
 | `calendar` | opens the calendar menu, then how many days ahead to show (also `calendars`, `events`) |
 | `printer` | opens the 3D printer menu (also `printers`) |
 | `media` | Plex and Jellyfin servers for the Media page (also `plex`, `jellyfin`) |
-| `games` | games that aren't on Steam, which [built-in games](#games-that-arent-on-steam) to recognise, and the Steam Web API key (also `presets`) |
+| `games` | games that aren't on Steam, which [built-in games](#games-that-arent-on-steam) to recognize, and the Steam Web API key (also `presets`) |
 | `steam` | Steam games on or off, and the Steam Web API key |
 | `shortcuts` | the buttons on the Shortcuts page (also `tiles`) |
 | `pages` | which pages show, and where the navigation bar goes |
 | `home` | the Home grid and the top bar (also `grid`) |
-| `display` | screen sleep with the PC, and night mode (also `sleep`, `night`) |
-| `internet` | connection checks on or off, speed test schedule and public IP (also `network`) |
+| `display` | screen sleep with the PC, idle screen timeout, and night mode (also `sleep`, `night`) |
+| `internet` | connection checks on or off, speed test schedule and public IP (also `network`, `net`) |
 | `github` | the GitHub token, the GitHub page, and the contribution chart on Home (also `contributions`) |
-| `claude` | live limits, waiting alerts and the AI page's agent (also `ai`, `codex`) |
+| `ai` | the AI page's agent, Claude Code limits/alerts and Codex folder (also `claude`, `codex`) |
 | `alerts` | waiting alerts, and how long a finished session waits before it alerts |
 | `flash` | builds the firmware and installs it on the board |
 | `startup` | starting the companion with Windows |
 
-PC stats and the timer have nothing to set. `wifi`, `weather`, `clock` and `screen` live in the firmware, so after them setup offers to build and install it. The others change `config.toml`; restart the companion afterwards (tray icon → **Restart**) to use them. `uv run deskhub-setup --help` lists the topics too.
+PC stats and the timer have nothing to set. `wifi`, `weather` and `clock` live in the firmware, so after them setup offers to build and install it. The others change `config.toml`; restart the companion afterwards (tray icon → **Restart**) to use them. `uv run deskhub-setup --help` lists the topics too.
 
 If setup says it can't find ESP-IDF, or the flash fails, you can flash by hand. Open PowerShell in the repo's `firmware\` folder and run these two lines, changing the path to match your ESP-IDF version and the port to match your board:
 
@@ -198,13 +197,13 @@ To change anything later, run `uv run deskhub-setup` again, or just one part of 
 ### Start the companion with Windows
 
 ```bash
-uv run deskhub-install
+uv run deskhub-startup
 ```
 
-This puts a shortcut in your Startup folder that runs the companion hidden (with `pythonw`, so no terminal window) each time you sign in. Setup offers it as its last step. Without a console, the companion logs to `~/.deskhub/companion.log`. To undo it:
+This puts a shortcut in your Startup folder that runs the companion hidden (with `pythonw`, so no terminal window) each time you sign in (`deskhub-install` works too). Setup offers it as its last step. Without a console, the companion logs to `~/.deskhub/companion.log`. To undo it:
 
 ```bash
-uv run deskhub-install --remove
+uv run deskhub-startup --remove
 ```
 
 The hidden companion shows an icon in the notification area by the clock: amber while the board is connected, grey while it isn't, with the board's name and IP in its tooltip. Right-click it for **Settings**, **Edit config**, **Run setup**, **Restart** (picks up config changes), **Open log** and **Quit**; double-click opens Settings. Run `uv run python -m deskhub --tray` to get the icon from a terminal too.
@@ -221,8 +220,9 @@ Run these in `companion/`.
 | `uv run deskhub-setup` | Walks through every setting, then builds and flashes the firmware. |
 | `uv run deskhub-setup <topic>` | Runs one part of setup, such as `calendar`, `weather` or `home`. See [Changing one thing](#changing-one-thing). |
 | `uv run deskhub-flash` | Builds the firmware and sends it to the board over Wi-Fi, or USB. |
-| `uv run deskhub-install` | Starts the companion with Windows; `--remove` stops that. |
-| `uv run deskhub-config` | Opens the settings page in your browser: everything setup asks, plus a drag-and-drop Home layout and Build and flash. With the companion running, layout, Home and tile changes reach the board as you save. |
+| `uv run deskhub-startup` | Starts the companion with Windows; `--remove` stops that (`deskhub-install` also works). |
+| `uv run deskhub-config` | Opens the settings page in your browser: everything setup asks, plus a drag-and-drop Home layout and Build and flash. With the companion running, layout, Home and shortcut changes reach the board as you save. |
+| `uv run deskhub-shortcuts` | Lists, adds, moves and removes buttons on the Shortcuts page. |
 | `uv run deskhub-calendars` | Lists, adds and removes calendars. |
 | `uv run deskhub-printers` | Adds and removes 3D printers. |
 | `uv run deskhub-games` | Adds a game that isn't on Steam, picked from the programs running now. |
@@ -253,7 +253,7 @@ That opens a menu to list, add and remove calendars. Restart the companion after
 
 The companion checks for new events every 10 minutes.
 
-When Home doesn't show the *Up next* widget, a small dot on the sidebar's Calendar tab tells you there's still an event today. It takes the colour of that event's calendar (the first one the Calendar page lists) and goes away once the day's last event ends.
+When Home doesn't show the *Up next* widget, a small dot on the sidebar's Calendar tab tells you there's still an event today. It takes the color of that event's calendar (the first one the Calendar page lists) and goes away once the day's last event ends.
 
 ## Choosing pages
 
@@ -261,26 +261,27 @@ Home is always shown. To hide other pages, list the ones you want in `companion/
 
 ```toml
 [pages]
-enabled = ["home", "stats", "ai", "calendar", "weather", "media", "printer", "timer", "games", "network", "shortcuts"]
+enabled = ["home", "stats", "ai", "calendar", "weather", "media", "printer", "timer", "games", "internet", "shortcuts"]
 nav = "left"   # where the navigation bar goes: "left" (default), "right" or "bottom"
 ```
 
-Remove a name to hide that page, or move it to move its tab. Without a `[pages]` block everything is shown except the 3D printer page, which turns on by itself once you add a printer, the Games page, which turns on when Steam is installed, and the GitHub page, which turns on when its widget is on Home. Add `"github"` to the list for the [GitHub page](#github-contributions). Without a list the tabs go in the order above, with Shortcuts last. Setup asks about each page too (the *Pages* step); it keeps your order and adds pages you turn on at the end. The companion sends the list to the board every time it connects, so restart the companion after editing. Changing `nav` restarts the board once so every page is laid out for the new space.
+Remove a name to hide that page, or move it to move its tab (`"network"` is also accepted for `"internet"`). Without a `[pages]` block everything is shown except the 3D printer page, which turns on by itself once you add a printer, the Games page, which turns on when Steam is installed, and the GitHub page, which turns on when its widget is on Home. Add `"github"` to the list for the [GitHub page](#github-contributions). Without a list the tabs go in the order above, with Shortcuts last. Setup asks about each page too (the *Pages* step); it keeps your order and adds pages you turn on at the end. The companion sends the list to the board every time it connects, so restart the companion after editing. Changing `nav` restarts the board once so every page is laid out for the new space.
 
 ## When the PC sleeps
 
-When Windows turns your monitor off, or the PC goes to sleep, the board follows it. Choose what it does in `companion/config.toml`:
+When Windows turns your monitor off, or the PC goes to sleep, the board follows it. Choose what it does (and an optional touch idle timeout) in `companion/config.toml`:
 
 ```toml
 [display]
-pc_sleep = "off"   # "off" (default), "clock" or "none"
+pc_sleep = "screen_off"   # "screen_off" (default), "clock" or "none"
+screen_off_minutes = 0    # turn the screen off after N idle minutes (0 = never)
 ```
 
-- `off`: the board's screen goes dark.
+- `screen_off` (or `off`): the board's screen goes dark.
 - `clock`: a dim clock with the date on black, moving to a new spot each minute.
 - `none`: the board stays as it is.
 
-Touch the board to bring it back for a minute; tap the clock to hide it. The board comes back by itself when the PC's screen wakes. Setup asks too (the *Screen sleep and night mode* step). Restart the companion after editing.
+Touch the board to bring it back for a minute; tap the clock to hide it. The board comes back by itself when the PC's screen wakes. Setup asks too (the *Screen sleep and night mode* step). Restart the companion after editing (or save from `deskhub-config` to apply right away).
 
 ### Night mode
 
@@ -288,8 +289,8 @@ The board can also go dark on a schedule, whether the PC is on or not:
 
 ```toml
 [display]
-night = "23:00-07:00"   # leave empty for no night mode; "11pm-7am" works too
-night_style = "clock"   # "off" (screen dark, default) or "clock"
+night = "23:00-07:00"   # leave empty (or "off") for no night mode; "11pm-7am" works too
+night_style = "clock"   # "screen_off" (screen dark, default) or "clock"
 ```
 
 The board keeps the schedule itself, so it still goes dark with the PC off. As with the PC sleeping, a touch brings it back for a minute. Setup asks for both (the *Screen sleep and night mode* step).
@@ -306,7 +307,7 @@ To stop using the key, run setup again and choose not to keep it. To turn Steam 
 
 ### Games that aren't on Steam
 
-Popular games are recognised without any setup: League of Legends, Teamfight Tactics, VALORANT, Fortnite, Rocket League, Minecraft, Minecraft Bedrock, Roblox, Overwatch 2, World of Warcraft, Diablo IV, Hearthstone, StarCraft II, Call of Duty, Genshin Impact, Honkai: Star Rail, Zenless Zone Zero, Grand Theft Auto V, Apex Legends, EA SPORTS FC, The Sims 4, Halo Infinite, Escape from Tarkov, osu!. League of Legends and Teamfight Tactics run as the same program, so the companion asks the League client's local API, on your PC only, which one you're in. Riot, Epic and Battle.net games launch through their own launcher when you tap them, and games also sold on Steam get their Steam cover. To turn the built-in list off, set `enabled = false` under `[game_presets]` in `config.toml`, or skip some with `disabled = ["Roblox"]`. Your own `[[games]]` entry with the same name replaces a built-in one.
+Popular games are recognized without any setup: League of Legends, Teamfight Tactics, VALORANT, Fortnite, Rocket League, Minecraft, Minecraft Bedrock, Roblox, Overwatch 2, World of Warcraft, Diablo IV, Hearthstone, StarCraft II, Call of Duty, Genshin Impact, Honkai: Star Rail, Zenless Zone Zero, Grand Theft Auto V, Apex Legends, EA SPORTS FC, The Sims 4, Halo Infinite, Escape from Tarkov, osu!. League of Legends and Teamfight Tactics run as the same program, so the companion asks the League client's local API, on your PC only, which one you're in. Riot, Epic and Battle.net games launch through their own launcher when you tap them, and games also sold on Steam get their Steam cover. To turn the built-in list off, set `enabled = false` under `[game_presets]` in `config.toml`, or skip some with `disabled = ["Roblox"]`. Your own `[[games]]` entry with the same name replaces a built-in one.
 
 For anything else, such as emulators, modpacks or games from other launchers, start the game, then run:
 
@@ -340,7 +341,7 @@ Images can be any shape: they're cropped to fit. Without one the board shows a p
 
 ## Internet
 
-The Stats page has two views, switched with **PC | Internet** at the top. The Internet view (and the `net` Home widget, which opens it) shows how your connection is doing. Turning off the `network` page in `[pages]` removes the Internet view and the switcher.
+The Stats page has two views, switched with **PC | Internet** at the top. The Internet view (and the `internet` Home widget, which opens it; `net` is also accepted) shows how your connection is doing. Turning off the `internet` page in `[pages]` (or setting `[internet] enabled = false`) removes the Internet view and the switcher.
 
 - **Status, latency, jitter and loss.** The companion probes every 2 seconds and keeps the last 60 samples for the chart. Latency is the median of the last five; jitter is how much it varies between probes; loss is the share of failed probes. The latency is a TCP connect to `1.1.1.1:443` (falling back to `8.8.8.8:443`), not an ICMP ping, so it needs no special rights and can read a few milliseconds higher than `ping`. You count as online while at least one of the last three probes succeeded.
 - **Uptime and the last drop.** How long the connection has been up, and when it last went down and for how long.
@@ -385,7 +386,6 @@ The companion asks GitHub's GraphQL API every 15 minutes, only while the widget 
 
 ```toml
 [github]
-enabled = true
 colors = "green"   # or "accent": shades of the board's amber
 ```
 
@@ -400,13 +400,13 @@ uv run deskhub-setup media
 Setup looks for servers on your network (both answer local discovery) and lets you type an address if yours doesn't answer. For **Plex** it opens the browser so you can approve the PC with your Plex account, or takes a token you paste. For **Jellyfin**, make an API key under *Dashboard → Administration → API Keys* and paste it. Either way setup checks the connection before it saves. Tokens and keys go in the Windows credential store; `config.toml` only gets the address:
 
 ```toml
-[[media_servers]]
+[media]
+users = ["alex"]           # optional: only these accounts' streams
+
+[[media.servers]]
 type = "jellyfin"          # or "plex"
 name = "Jellyfin"
 url = "http://192.168.1.20:8096"
-
-[media]
-server_users = ["alex"]    # optional: only these accounts' streams
 ```
 
 The companion asks each server every 3 seconds while something plays and every 15 seconds otherwise. A server that doesn't answer is left alone for a minute. On **Jellyfin** the board's buttons pause, resume, skip and seek the session (when the player allows remote control). **Plex** is display-only: most Plex players don't take remote commands, so the board hides the buttons.
@@ -419,11 +419,11 @@ Home is a grid of 5 columns by 3 rows, under a slim bar with the time and date. 
 [home]
 header = true
 grid = [
-  { widget = "weather", x = 0, y = 0, w = 3, h = 1 },
-  { widget = "stats",   x = 0, y = 1, w = 3, h = 1 },
-  { widget = "claude",  x = 0, y = 2, w = 3, h = 1 },
-  { widget = "net",     x = 3, y = 0, w = 2, h = 1 },
-  { widget = "events",  x = 3, y = 1, w = 2, h = 2 },
+  { widget = "weather",  x = 0, y = 0, w = 3, h = 1 },
+  { widget = "stats",    x = 0, y = 1, w = 3, h = 1 },
+  { widget = "ai",       x = 0, y = 2, w = 3, h = 1 },
+  { widget = "internet", x = 3, y = 0, w = 2, h = 1 },
+  { widget = "events",   x = 3, y = 1, w = 2, h = 2 },
 ]
 ```
 
@@ -432,8 +432,8 @@ grid = [
 | Widget | Shows | Sizes |
 | --- | --- | --- |
 | `weather` | current conditions and today's high and low; at 1 wide, the icon and temperature | 1 to 5 wide × 1 |
-| `net` | Internet status, latency and the last speed test; at 1 wide, the latency | 1 to 5 × 1 |
-| `claude` | Claude Code 5-hour and weekly limits; at 1 wide, the 5-hour limit | 1 to 5 × 1 |
+| `internet` | Internet status, latency and the last speed test; at 1 wide, the latency (`net` also works) | 1 to 5 × 1 |
+| `ai` | Claude Code or Codex 5-hour and weekly limits; at 1 wide, the 5-hour window (`claude` also works) | 1 to 5 × 1 |
 | `stats` | CPU, GPU and RAM bars; at 1 wide, the numbers | 1 to 5 × 1 |
 | `events` | your next calendar events, 1 to 3 depending on its height | 2 to 5 × 1 to 3 |
 | `media` | now playing, with a play/pause button | 2 to 5 × 1 |
@@ -447,7 +447,7 @@ How the grid behaves:
 - **Cell size** comes from the space the navigation bar leaves: beside a side bar each cell is about 125 px wide, above a bottom bar about 145 px. Every widget lines up on the same cells.
 - **Checks:** the companion leaves out (and logs) a widget that overlaps another, runs off the grid, or asks for a size it doesn't come in.
 - **Hidden pages:** a widget whose page you've turned off in `[pages]` is skipped, and its cells stay empty.
-- **Tapping a widget** opens its page (the clock widget has none). A Claude Code alert on a 1-wide `claude` card widens over its neighbours so the text fits.
+- **Tapping a widget** opens its page (the clock widget has none). A Claude Code alert on a 1-wide `ai` card widens over its neighbors so the text fits.
 
 Without a `grid`, the older two-column form still works and is converted for you: `left = [...]` becomes 3 cells wide and `right = [...]` 2 cells wide, one row per widget, with `events` taking the rest of its column. Without a `[home]` block you get Claude limits and Up next on the left, and weather, now playing and PC stats on the right (3D print instead of PC stats once you've added a printer). The board remembers the layout, so it looks right at boot even before the companion connects.
 
@@ -466,7 +466,7 @@ grid = [
 
 ## 3D printer
 
-The printer page shows state, progress, time left, layer, temperatures, speed, errors and filament colours for up to 4 printers, in any mix of:
+The printer page shows state, progress, time left, layer, temperatures, speed, errors and filament colors for up to 4 printers, in any mix of:
 
 | Brand | Printers | How |
 | --- | --- | --- |
@@ -512,9 +512,9 @@ A printer entry in `config.toml` looks like this:
 ```toml
 [[printers]]
 name = "P1S"
-type = "local"          # or "cloud"
+type = "bambu_lan"      # or "bambu_cloud" ("local" and "cloud" also work)
 serial = "01P00A000000000"
-host = "192.168.1.60"   # local only; cloud uses account = "you@example.com" and region = "us"
+host = "192.168.1.60"   # bambu_lan only; bambu_cloud uses account = "you@example.com" and region = "us"
 ```
 
 ### Klipper (Moonraker)
@@ -525,7 +525,7 @@ Choose *Klipper (Moonraker)* and enter:
 - **Port**: Moonraker's own port is `7125`. If only Mainsail or Fluidd is reachable, use `80`.
 - **API key**: usually left empty. Moonraker lets devices on your home network in when they match `trusted_clients` in `moonraker.conf`, which most printer images set up. Otherwise create a key in Mainsail or Fluidd's settings; it goes into Windows Credential Manager under `deskhub-printers`, not into `config.toml`.
 
-Setup checks that Moonraker answers, suggests the printer's hostname as its name, and asks for a model to show on the board (`Klipper` if you leave it). The companion polls the printer every 2 seconds. Time left comes from the slicer's estimate when the file has one, and the layer count from `SET_PRINT_STATS_INFO` or the file's layer height. Filament colours are the ones the slicer wrote into the file; on a toolchanger the tool in use is highlighted. Speed is Klipper's speed factor, such as `100%`.
+Setup checks that Moonraker answers, suggests the printer's hostname as its name, and asks for a model to show on the board (`Klipper` if you leave it). The companion polls the printer every 2 seconds. Time left comes from the slicer's estimate when the file has one, and the layer count from `SET_PRINT_STATS_INFO` or the file's layer height. Filament colors are the ones the slicer wrote into the file; on a toolchanger the tool in use is highlighted. Speed is Klipper's speed factor, such as `100%`.
 
 ```toml
 [[printers]]
@@ -538,7 +538,7 @@ model = "Voron 2.4"     # optional, shown on the board
 
 ### Prusa (PrusaLink)
 
-Turn on PrusaLink on the printer (*Settings → Network → PrusaLink*), then choose *Prusa (PrusaLink)* and enter the IP address, the user name (usually `maker`) and the password from that same screen. The companion signs in with HTTP Digest, so the password never crosses the network as plain text. Shows state, progress, time left, file, nozzle and bed temperatures and the print speed. PrusaLink doesn't report layers or filament colours, so those stay empty.
+Turn on PrusaLink on the printer (*Settings → Network → PrusaLink*), then choose *Prusa (PrusaLink)* and enter the IP address, the user name (usually `maker`) and the password from that same screen. The companion signs in with HTTP Digest, so the password never crosses the network as plain text. Shows state, progress, time left, file, nozzle and bed temperatures and the print speed. PrusaLink doesn't report layers or filament colors, so those stay empty.
 
 ```toml
 [[printers]]
@@ -562,7 +562,7 @@ host = "octopi.local"
 
 ### Flashforge
 
-- **Adventurer 5M / 5M Pro, AD5X**: enter the IP address, the serial number (on the *About* screen, starts with `SN`) and the check code from the printer's network settings, the same pair Orca-Flashforge asks for. Turn on LAN-only mode if the printer doesn't answer. The AD5X material station's colours show on the board.
+- **Adventurer 5M / 5M Pro, AD5X**: enter the IP address, the serial number (on the *About* screen, starts with `SN`) and the check code from the printer's network settings, the same pair Orca-Flashforge asks for. Turn on LAN-only mode if the printer doesn't answer. The AD5X material station's colors show on the board.
 - **Adventurer 3/4, Creator Pro, Finder and other older printers**: leave the serial number and check code empty. The companion then uses the G-code port (8899).
 
 ```toml
@@ -575,7 +575,7 @@ serial = "SNMOMC9900000"
 
 ### Elegoo Centauri Carbon
 
-Choose *Elegoo Centauri Carbon* and enter the printer's IP address (*Settings → Network* on the printer). Nothing else is needed: no password or access code, just the printer and the PC on the same network. Shows state, progress, layers, time left, file, nozzle, bed and chamber temperatures, the print speed and print errors. Levelling or homing outside a print shows as preparing, without the last job's details. The printer allows only a handful of connections at once (slicer, phone app, Home Assistant...); the companion uses one, so close one of the others if setup can't connect.
+Choose *Elegoo Centauri Carbon* and enter the printer's IP address (*Settings → Network* on the printer). Nothing else is needed: no password or access code, just the printer and the PC on the same network. Shows state, progress, layers, time left, file, nozzle, bed and chamber temperatures, the print speed and print errors. Leveling or homing outside a print shows as preparing, without the last job's details. The printer allows only a handful of connections at once (slicer, phone app, Home Assistant...); the companion uses one, so close one of the others if setup can't connect.
 
 ```toml
 [[printers]]
@@ -594,25 +594,25 @@ For the A150, A250 and A350. Turn on Wi-Fi on the touchscreen, choose *Snapmaker
 
 For the J1, J1s and Artisan. On the touchscreen, turn on **Allow Remote Connection** in the settings, under *Remote Connection*, then choose *Snapmaker J1 / J1s / Artisan* and enter the printer's IP address. While setup tests the connection, the touchscreen asks whether to let this PC connect: tap **Connect** within a minute. The companion connects the way Snapmaker Luban does, on port 8888, and keeps the token it made in Windows Credential Manager. With *Remote Connection* set to *Only the first time*, the printer remembers it and doesn't ask again; set to *Always*, it asks each time the companion reconnects.
 
-Shows state, file, the nozzle in use (left or right) and its temperature, bed temperature, the print speed and the printer's error messages. Progress and time left show only where the printer reports the job's line count, which current J1 firmware doesn't, so on a J1 they stay empty. Laser and CNC jobs on the Artisan show their state and file without temperatures, with progress on the same terms. Filament colours don't show: the printer doesn't report them over this connection.
+Shows state, file, the nozzle in use (left or right) and its temperature, bed temperature, the print speed and the printer's error messages. Progress and time left show only where the printer reports the job's line count, which current J1 firmware doesn't, so on a J1 they stay empty. Laser and CNC jobs on the Artisan show their state and file without temperatures, with progress on the same terms. Filament colors don't show: the printer doesn't report them over this connection.
 
 The printer takes one remote connection at a time, so disconnect Luban (or close it) while the companion is connected, and the other way round. If the companion can't get an answer (Luban is connected, or an old prompt is still on the screen), it tries again after a minute, then less often. Tap **Refuse** on any prompt left on the touchscreen to clear it. Tapping **Disconnect** on the touchscreen ends the companion's connection too, and it stays away for 15 minutes before connecting again. Keep **Safe Mode** off: with it on, the touchscreen locks while anything is connected.
 
 ```toml
 [[printers]]
 name = "Snapmaker J1"
-type = "snapmaker-sacp"
+type = "snapmaker_sacp"
 host = "192.168.1.75"
 model = "J1"            # optional, shown on the board
 ```
 
 ### Anycubic (LAN Mode)
 
-For the Kobra 3 / 3 Max, Kobra S1 / S1 Max, Kobra 4 and Kobra X on stock firmware. Turn on **LAN Mode** (*Settings → Network → LAN Mode*), choose *Anycubic (LAN Mode)* and enter the printer's IP address. No password: the companion asks the printer for its login each time it connects. ACE Pro slot colours show on the board, with the slot in use highlighted. LAN Mode takes the printer out of Anycubic's cloud and app until you pair it again.
+For the Kobra 3 / 3 Max, Kobra S1 / S1 Max, Kobra 4 and Kobra X on stock firmware. Turn on **LAN Mode** (*Settings → Network → LAN Mode*), choose *Anycubic (LAN Mode)* and enter the printer's IP address. No password: the companion asks the printer for its login each time it connects. ACE Pro slot colors show on the board, with the slot in use highlighted. LAN Mode takes the printer out of Anycubic's cloud and app until you pair it again.
 
 ### Creality
 
-For the K1 / K1C / K1 Max / K1 SE, K2 / K2 Plus / K2 Pro, Hi and Ender-3 V3 / V3 KE on stock firmware. Choose *Creality (stock firmware)* and enter the printer's IP address (*Settings → Network* on the printer, or tap the connected Wi-Fi network). Nothing else is needed: no password, no root, no developer mode. The companion connects the way Creality Print does, on port 9999. Setup suggests the printer's host name as its name and reads the model. Shows state, progress, layers, time left, file, nozzle, bed and chamber temperatures, the print speed and print errors. On a printer with a CFS, the slot colours and materials show on the board, with the slot in use highlighted; the external spool holder follows the CFS slots. The start-of-print self-test shows as preparing.
+For the K1 / K1C / K1 Max / K1 SE, K2 / K2 Plus / K2 Pro, Hi and Ender-3 V3 / V3 KE on stock firmware. Choose *Creality (stock firmware)* and enter the printer's IP address (*Settings → Network* on the printer, or tap the connected Wi-Fi network). Nothing else is needed: no password, no root, no developer mode. The companion connects the way Creality Print does, on port 9999. Setup suggests the printer's host name as its name and reads the model. Shows state, progress, layers, time left, file, nozzle, bed and chamber temperatures, the print speed and print errors. On a printer with a CFS, the slot colors and materials show on the board, with the slot in use highlighted; the external spool holder follows the CFS slots. The start-of-print self-test shows as preparing.
 
 ```toml
 [[printers]]
@@ -654,7 +654,11 @@ The AI page has two parts:
 
 ### Codex
 
-If you use OpenAI Codex instead, the AI page shows its usage the same way. The companion reads token counts, model names and limits from Codex's local session logs in `~/.codex/sessions` (or `$CODEX_HOME`), never message text. Codex has no live limits feed, so the 5-hour and weekly percentages come from the last Codex reply and can be stale; Codex has no local 5-hour window estimate either. Choose the agent with `agent` in the `[ai]` section of `config.toml`: `"auto"` (the default) shows whichever agent you used most recently, or set `"claude"` or `"codex"`. `uv run deskhub-setup` asks for it too.
+If you use OpenAI Codex instead, the AI page shows its usage the same way. The companion reads token counts, model names and limits from Codex's local session logs in `~/.codex/sessions` (or `[codex] home` / `$CODEX_HOME`), never message text. Codex has no live limits feed, so the 5-hour and weekly percentages come from the last Codex reply and can be stale; Codex has no local 5-hour window estimate either. Choose the agent with `agent` in the `[ai]` section of `config.toml`: `"auto"` (the default) shows whichever agent you used most recently, or set `"claude"`, `"codex"` or `"antigravity"`. `uv run deskhub-setup ai` (or `deskhub-setup codex`) asks for it too.
+
+### Antigravity
+
+If you use Google Antigravity, the AI page shows stacked countdown-from-100% remaining quota bars for **both** Antigravity quota groups (**Gemini** and **Claude/GPT**) across the 5-hour and weekly windows, plus today's totals, 7-day chart and per-model breakdown. The companion polls `agy --print "/usage" --output-format json` (zero token cost) for live remaining quotas and reads local transcripts across `~/.gemini/{antigravity,antigravity-ide,antigravity-cli}/`, never message text. Install and sign into `agy` once from the **Antigravity** section of `deskhub-config` (or `irm https://antigravity.google/cli/install.ps1 | iex`).
 
 ### Waiting alerts
 
@@ -677,15 +681,15 @@ Privacy: the hooks store only the session state, the project folder name and Cla
 To set up the buttons, run:
 
 ```powershell
-uv run deskhub-setup shortcuts
+uv run deskhub-shortcuts
 ```
 
-It lists your buttons and lets you add, change, move or remove them. For each one it asks for a label, what it does (from the table below), the target, an icon (`?` lists them, and one is suggested for the action) and a colour. Key combinations are checked as you type them. Restart the companion afterwards to send the buttons to the board.
+(`uv run deskhub-setup shortcuts` opens the same menu.) It lists your buttons and lets you add, change, move or remove them. For each one it asks for a label, what it does (from the table below), the target, an icon (`?` lists them, and one is suggested for the action) and a color. Key combinations are checked as you type them. Restart the companion afterwards to send the buttons to the board (or save from `deskhub-config` to send them live).
 
-To edit them by hand instead: each `[[tiles]]` block in `companion/config.toml` is one button, in order. Up to 16 are allowed; 4, 6, 8, 12 or 16 make an even grid.
+To edit them by hand instead: each `[[shortcuts]]` block in `companion/config.toml` is one button, in order (`[[tiles]]` is also accepted). Up to 16 are allowed; 4, 6, 8, 12 or 16 make an even grid.
 
 ```toml
-[[tiles]]
+[[shortcuts]]
 label = "Mute mic"
 icon = "mic_off"
 color = "#b4413c"
@@ -699,10 +703,10 @@ action = "mic"
 | `open` | a file, folder or URL to open with its default app |
 | `media` | `toggle`, `next` or `prev` |
 | `volume` | `up`, `down` or `mute` |
-| `lock` | locks the PC; leave `target` empty |
-| `mic` | mutes or unmutes your default microphone in Windows; leave `target` empty |
+| `lock` | locks the PC; no `target` needed |
+| `mic` | mutes or unmutes your default microphone in Windows; no `target` needed |
 
-Toggle tiles light up on the board while they're on: the mic tile while your microphone is muted, and the `volume` `mute` tile while your speakers are muted. The companion reads both from Windows every second, so they stay right when you mute from the taskbar or a headset button. A tile with a mic icon lights up for the microphone too, so an app's own mute hotkey (like `keys` `ctrl+shift+m`) only matches if that app also mutes the mic in Windows; use `action = "mic"` to be sure. Set `state = "mic_mute"` or `"speaker_mute"` to choose, or `state = ""` to keep a tile unlit.
+Toggle buttons light up on the board while they're on: the mic button while your microphone is muted, and the `volume` `mute` button while your speakers are muted. The companion reads both from Windows every second, so they stay right when you mute from the taskbar or a headset button. A button with a mic icon lights up for the microphone too, so an app's own mute hotkey (like `keys` `ctrl+shift+m`) only matches if that app also mutes the mic in Windows; use `action = "mic"` to be sure. Set `state = "mic_mute"` or `"speaker_mute"` to choose, `state = "auto"` (default) to infer from the action/icon, or `state = "none"` (or `""`) to keep a button unlit.
 
 `config.example.toml` lists every icon name. Restart the companion after editing.
 
@@ -733,17 +737,18 @@ The board runs a WebSocket server at `ws://deskhub.local/ws`. The companion conn
 | `media_server` | `configured`, `name`, `kind` (`plex`/`jellyfin`), `online`, `version`, `library`, `streams`, `transcoding`, then the shown session in the same fields as `media` (`active` false while nothing plays). Sent every second when a server is set up; `configured: false` otherwise. |
 | binary | `ART1`, then `u32 art_id`, `u16 width`, `u16 height` and the cover's RGB565 little-endian pixels. Sent when the cover changes. `ARS1` is the same for the media server's poster (2:3). |
 | `events` | Up to 16 events with `title`, `loc`, `cal`, `start`/`end` (Unix time), `all_day`, `color`. |
-| `tiles` | Up to 16 buttons with `label`, `icon`, `color`. |
-| `layout` | `pages`, the page names to show; `nav` (`left`, `right` or `bottom`); `pc_sleep` (`off`, `clock` or `none`); `night_start`/`night_end` (minutes after midnight, -1 = no night mode) and `night_style` (`off` or `clock`). Sent right after `hello_ok`. |
+| `tiles` | Up to 16 buttons with `label`, `icon`, `color` (`shortcuts` is also accepted). |
+| `layout` | `pages`, the page names to show; `nav` (`left`, `right` or `bottom`); `pc_sleep` (`off`/`screen_off`, `clock` or `none`); `screen_off_min` (idle screen timeout in minutes, 0 = never); `night_start`/`night_end` (minutes after midnight, -1 = no night mode) and `night_style` (`off`/`screen_off` or `clock`). Sent right after `hello_ok`. |
 | `home` | `header` (time and date in a top bar) and `grid`, a list of `widget`, `x`, `y`, `w`, `h`. Also `left` and `right` columns of widget names, which firmware from before the grid uses instead. Sent right after `layout`. |
 | `pc_power` | `asleep`: whether the PC's screen is off or the PC is going to sleep. Sent after each connect and when it changes. |
 | `alert` | A Claude Code session waiting for you: `id`, `kind` (`permission` or `input`), `agent`, `title`, `detail` and `project`; or `clear: true` when nothing is waiting. |
 | `tile_state` | `on`, the indexes of toggle buttons that are on (mic muted, speakers muted). Sent when it changes. |
 | `printer` | `printers` (up to 4) with `name`, `model`, `online`, `state`, `pct`, `remaining_min`, `layer`/`layers`, `file`, temperatures, `speed`, `error` and `ams`. Sent when something changes, and at least every 30 seconds. |
-| `net` | `online`, `latency_ms`, `jitter_ms`, `loss_pct`, `hist` (last 60 probes in ms, -1 = lost), `up_since`, `last_drop`, `today_bytes`, `month_bytes`, `speed`, `testing` and `ip`. Sent every 2 seconds. |
+| `net` | `online`, `latency_ms`, `jitter_ms`, `loss_pct`, `hist` (last 60 probes in ms, -1 = lost), `up_since`, `last_drop`, `today_bytes`, `month_bytes`, `speed`, `testing` and `ip` (`internet` is also accepted). Sent every 2 seconds. |
 | `steam` | `found`, `playing` (`appid`, `name`, `session_s`, `total_min`) and `recent` (up to 5 with `appid`, `name`, `last`, `total_min`). Sent when something changes, and at least every 60 seconds. |
 | binary | `STM1`, then `u32 appid`, `u16 width`, `u16 height`, `u16 kind`, `u16 0` and RGB565 little-endian pixels. Kind 0 is the playing game's header (340x159), 1 a Home thumbnail (64x96, portrait), 2 a portrait cover (96x144). |
-| `claude` | `limits`, the current 5-hour `block`, `today`, `last_hour`, `days` (7 values) and `models`. Sent every 5 seconds. |
+| `ai` | `provider` (`claude` or `codex`), `limits`, the current 5-hour `block`, `today`, `last_hour`, `days` (7 values) and `models` (`claude` message type is also accepted). Sent every 5 seconds. |
+| `github` | `total`, `private`, `today`, `week`, `last_week`, `streak`, `longest`, `best`, `best_date`, `kinds`, `week_days`, `repos`, `months`, `levels` and `palette`. Sent when contributions change (checked every 15 minutes). |
 
 | From the board | Contents |
 | --- | --- |
@@ -781,7 +786,7 @@ docs/        screenshots
 - **Release build**: `powershell -ExecutionPolicy Bypass -File companion\release\build.ps1` packs the companion with PyInstaller into `companion/release/dist/`. The version comes from `companion/pyproject.toml`.
   - `DeskHub-<version>-portable.zip`: unzip anywhere and run `deskhub.exe --tray`. It keeps `config.toml` next to the exe (delete the `portable` file to use `%APPDATA%\DeskHub` instead).
   - `DeskHub-<version>-setup.exe`: per-user installer (no admin) to `%LOCALAPPDATA%\Programs\DeskHub`, with Start menu entries and an optional start-with-Windows shortcut. Its `config.toml` lives in `%APPDATA%\DeskHub` and survives uninstalling. Building it needs [Inno Setup 6](https://jrsoftware.org/isinfo.php) (`winget install JRSoftware.InnoSetup`); without it the script makes only the zip.
-  - Both have `deskhub.exe` (the companion, no console) and `deskhub-cli.exe` for the tools: `deskhub-cli setup`, `config`, `calendars`, `printers`, `games`, `flash`, `install`. State under `~/.deskhub` and passwords in the Windows credential store are shared with a source checkout.
+  - Both have `deskhub.exe` (the companion, no console) and `deskhub-cli.exe` for the tools: `deskhub-cli setup`, `config`, `shortcuts`, `calendars`, `printers`, `games`, `flash`, `startup` (`install` also works). State under `~/.deskhub` and passwords in the Windows credential store are shared with a source checkout.
   - Building and flashing firmware needs this repo and ESP-IDF, so a release shows the board's firmware settings as unavailable. No firmware image is bundled, since it would carry your Wi-Fi password.
 
 ### Hardware notes (4.3B)

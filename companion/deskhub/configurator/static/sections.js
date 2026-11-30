@@ -5,7 +5,7 @@
 // Form fields typed on these pages but not saved yet, so a re-render keeps them.
 const ui = { cal: { kind: "link", name: "", url: "", color: "#2dd4bf", user: "", password: "", found: null, picked: [] },
              printer: { type: "", host: "", port: "", fields: {}, secret: "", name: "", model: "", failed: "" },
-             game: { name: "", title: "", process: "", launch: "", image: "", windows: null },
+             game: { name: "", title: "", process: "", match: "", launch: "", image: "", windows: null },
              keys: { steam: "", github: "" }, status: null,
              board: null, place: null, places: null, cityQuery: "", flash: null, flashPort: "", flashUsb: false,
              editCal: -1 };
@@ -80,7 +80,7 @@ async function restartCompanion() {
 }
 
 function colorPick(obj, key) {
-  return h("input", { type: "color", value: obj[key], "aria-label": "Colour", oninput: (e) => { obj[key] = e.target.value; } });
+  return h("input", { type: "color", value: obj[key], "aria-label": "Color", oninput: (e) => { obj[key] = e.target.value; } });
 }
 
 // ---- Wi-Fi, city and units (firmware) ----------------------------------------------
@@ -120,11 +120,7 @@ function renderBoard() {
         "Fahrenheit and mph"),
       h("label", { class: "toggle" }, h("input", { type: "checkbox", checked: b.h24, onchange: (e) => { b.h24 = e.target.checked; } }),
         "24-hour clock"),
-      h("h3", {}, "Screen timeout"),
-      h("label", { class: "inline" }, "Turn the screen off after",
-        h("input", { type: "number", min: 0, max: 240, value: b.screen_off_min, class: "num",
-                     oninput: (e) => { b.screen_off_min = Number(e.target.value); } }),
-        "idle minutes", h("span", { class: "hint" }, "0 keeps it on")),
+      h("p", { class: "hint" }, "Idle screen timeout, PC sleep and night mode are on the Screen and night tab (no firmware build needed)."),
       h("div", { class: "panel-foot" },
         h("button", { type: "button", class: "primary", onclick: saveBoard }, "Save firmware settings"))),
 
@@ -190,7 +186,7 @@ function renderCalendars() {
   const c = ui.cal;
   const list = h("ul", { class: "item-list" }, cals.length ? cals.map((cal, i) => ui.editCal === i
     ? h("li", {},
-      h("input", { type: "color", value: cal.color, "aria-label": "Colour", oninput: (e) => { cal.color = e.target.value; } }),
+      h("input", { type: "color", value: cal.color, "aria-label": "Color", oninput: (e) => { cal.color = e.target.value; } }),
       h("input", { type: "text", value: cal.name, "aria-label": "Name", oninput: (e) => { cal.name = e.target.value; } }),
       h("span", { class: "spacer" }),
       h("button", { type: "button", class: "primary", onclick: async () => {
@@ -215,7 +211,7 @@ function renderCalendars() {
       h("p", { class: "hint" }, "Google: Settings > your calendar > Integrate calendar > Secret address in iCal format. " +
         "Outlook: Settings > Calendar > Shared calendars > Publish a calendar > ICS link. Anything with a webcal:// or .ics link works."),
       field("Address", textInput(c, "url", { placeholder: "https://… or webcal://…" })),
-      h("div", { class: "form-row" }, field("Name", textInput(c, "name", { placeholder: "Personal" })), field("Colour", colorPick(c, "color"))),
+      h("div", { class: "form-row" }, field("Name", textInput(c, "name", { placeholder: "Personal" })), field("Color", colorPick(c, "color"))),
       h("div", { class: "actions-row" }, h("button", { type: "button", class: "primary", onclick: async () => {
         if (await act("calendar_add_link", { url: c.url, name: c.name, color: c.color })) { c.url = ""; c.name = ""; render(); }
       } }, "Check and add")),
@@ -229,7 +225,7 @@ function renderCalendars() {
         h("div", { class: "checks" }, c.found.map((name) => h("label", { class: "toggle" },
           h("input", { type: "checkbox", checked: c.picked.includes(name),
                        onchange: (e) => { c.picked = e.target.checked ? [...c.picked, name] : c.picked.filter((x) => x !== name); } }), name)))) : null,
-      c.found ? field("Colour", colorPick(c, "color")) : null,
+      c.found ? field("Color", colorPick(c, "color")) : null,
       h("div", { class: "actions-row" }, c.found
         ? h("button", { type: "button", class: "primary", onclick: async () => {
           if (await act("calendar_apple_add", { username: c.user, password: c.password, calendars: c.picked, color: c.color }))
@@ -294,7 +290,7 @@ function renderPrinters() {
       spec.secret_prompt ? h("div", { class: "form-row" }, field(spec.secret_prompt + (spec.secret_required ? "" : " (optional)"),
         secretInput(p, "secret"), "Kept in the Windows credential store.")) : null,
       h("div", { class: "form-row" }, field("Name (optional)", textInput(p, "name")),
-        spec.type !== "local" ? field("Model shown on the board (optional)", textInput(p, "model")) : null),
+        spec.type !== "bambu_lan" ? field("Model shown on the board (optional)", textInput(p, "model")) : null),
       p.failed ? h("p", { class: "error" }, p.failed) : null,
       h("div", { class: "actions-row" },
         h("button", { type: "button", class: "primary", onclick: () => add(false) }, "Test and add"),
@@ -339,7 +335,7 @@ function renderGames() {
     s.steam ? keyRow("Steam Web API key", "steam", "Adds friends in game and total playtime. Get one at steamcommunity.com/dev/apikey.",
                      "steam_key", "steam_key_set", "steam_key_remove", "key") : null,
     h("h3", {}, "Built-in games"),
-    check("Recognise popular games that aren't on Steam (League of Legends, VALORANT, Fortnite, Minecraft…)", "presets"),
+    check("Recognize popular games that aren't on Steam (League of Legends, VALORANT, Fortnite, Minecraft…)", "presets"),
     s.presets ? h("details", {}, h("summary", {}, `Leave some out (${s.presets_disabled.length} left out)`),
       h("div", { class: "checks" }, meta.presets.map((name) => h("label", { class: "toggle" },
         h("input", { type: "checkbox", checked: !s.presets_disabled.includes(name),
@@ -357,12 +353,14 @@ function renderGames() {
       wins,
       h("div", { class: "form-row" }, field("Name on the board", textInput(g, "name")),
         field("Window title contains (optional)", textInput(g, "title"))),
-      field("Program file names, comma separated (Task Manager > Details)", textInput(g, "process", { placeholder: "javaw.exe" })),
+      h("div", { class: "form-row" },
+        field("Program file names, comma separated (Task Manager > Details)", textInput(g, "process", { placeholder: "javaw.exe" })),
+        !g.title ? field("Command line contains (optional)", textInput(g, "match", { placeholder: "minecraft" })) : null),
       field("What tapping it opens (optional)", textInput(g, "launch", { placeholder: "a program, shortcut or URL" })),
       field("Cover picture (optional)", textInput(g, "image", { placeholder: "a file path or https URL" })),
       h("div", { class: "actions-row" }, h("button", { type: "button", class: "primary", onclick: async () => {
-        if (await act("game_add", { name: g.name, title: g.title, process: g.process, launch: g.launch, image: g.image }))
-          { Object.assign(g, { name: "", title: "", process: "", launch: "", image: "" }); render(); }
+        if (await act("game_add", { name: g.name, title: g.title, process: g.process, match: g.match, launch: g.launch, image: g.image }))
+          { Object.assign(g, { name: "", title: "", process: "", match: "", launch: "", image: "" }); render(); }
       } }, "Add game"))),
   ];
 }
@@ -395,8 +393,19 @@ function keyRow(label, slot, hint, statusKey, setAction, removeAction, argName) 
 
 function renderServices() {
   const s = svc();
-  const agentText = { auto: "Whichever I used last", claude: "Claude Code", codex: "Codex" };
+  const agentText = { auto: "Whichever I used last", claude: "Claude Code", codex: "Codex", antigravity: "Antigravity" };
   const hooks = ui.status?.hooks;
+  const cx = ui.status?.codex;
+  const cxHint = !cx ? null
+    : !cx.found ? `Not found at ${cx.path}. Run Codex on this PC or set its folder below.`
+    : cx.sessions ? `Detected ${cx.sessions} session${cx.sessions === 1 ? "" : "s"} in ${cx.path} (${cx.today_tokens.toLocaleString()} tokens today).`
+    : `Folder found at ${cx.path}, waiting for your first Codex session.`;
+  const ag = ui.status?.antigravity;
+  const agHint = !ag ? null
+    : !ag.found ? `No Antigravity data found under ${ag.path}.`
+    : ag.transcripts ? `Detected ${ag.transcripts} conversation${ag.transcripts === 1 ? "" : "s"} across ${ag.surfaces.join(", ")} (${ag.today_tokens.toLocaleString()} tokens today).`
+    : `Found ${ag.surfaces.join(", ")} under ${ag.path}, waiting for your first conversation.`;
+  const servers = cur.lists.media_servers || [];
   return [
     h("h2", {}, "AI, internet and GitHub"),
     h("h3", {}, "AI page"),
@@ -414,8 +423,49 @@ function renderServices() {
         if (await act("hooks_install")) { ui.status.hooks = "current"; render(); }
       } }, hooks === "old" ? "Update hooks" : "Add hooks") : null)
       : loadStatus()) : null,
+    h("h3", {}, "Codex"),
+    cx ? h("p", { class: "hint" }, cxHint) : null,
+    h("div", { class: "form-row" },
+      field("Data folder (leave blank for default)", h("input", { type: "text", value: s.codex_home || "",
+        placeholder: "~/.codex", spellcheck: "false",
+        onchange: (e) => setSvc("codex_home", e.target.value.trim()) })),
+      h("button", { type: "button", class: "align-end", onclick: async () => {
+        const res = await act("codex_check", { home: s.codex_home || "" });
+        if (res && res.codex) { ui.status = { ...(ui.status || {}), codex: res.codex }; render(); }
+      } }, "Check folder")),
+    h("h3", {}, "Antigravity"),
+    check("Live remaining quota (Gemini + Claude/GPT 5-hour and weekly pools) via `agy --print /usage` (uses no tokens)", "antigravity_live"),
+    ag ? h("div", { class: "form-row" },
+      h("p", { class: "hint align-end" }, ag.agy_found
+        ? `agy CLI found (${ag.agy_path}).`
+        : "agy CLI not found yet — install it once and sign into your Google account so Desk Hub can read your remaining quota."),
+      h("button", { type: "button", class: "align-end", onclick: () => act("antigravity_agy_terminal") },
+        ag.agy_found ? "Sign in to agy" : "Install / sign in to agy"),
+      ag.agy_found ? h("button", { type: "button", class: "align-end", onclick: async () => {
+        const res = await act("antigravity_quota_check");
+        if (res && res.antigravity) { ui.status = { ...(ui.status || {}), antigravity: res.antigravity }; render(); }
+      } }, "Test agy quota") : null) : (!s.alerts ? loadStatus() : null),
+    ag ? h("p", { class: "hint" }, agHint) : null,
+    h("div", { class: "form-row" },
+      field("Data folder (leave blank for default ~/.gemini)", h("input", { type: "text", value: s.antigravity_home || "",
+        placeholder: "~/.gemini", spellcheck: "false",
+        onchange: (e) => setSvc("antigravity_home", e.target.value.trim()) })),
+      h("button", { type: "button", class: "align-end", onclick: async () => {
+        const res = await act("antigravity_check", { home: s.antigravity_home || "" });
+        if (res && res.antigravity) { ui.status = { ...(ui.status || {}), antigravity: res.antigravity }; render(); }
+      } }, "Check folder")),
     h("h3", {}, "Internet"),
-    check("Check the connection (latency, jitter, packet loss)", "internet"),
+    h("label", { class: "toggle" },
+      h("input", { type: "checkbox", checked: s.internet, onchange: (e) => update(() => {
+        cur.services.internet = e.target.checked;
+        const has = cur.pages.enabled.includes("internet");
+        if (e.target.checked && !has) {
+          const i = cur.pages.enabled.indexOf("stats");
+          cur.pages.enabled = i < 0 ? cur.pages.enabled.concat(["internet"]) : cur.pages.enabled.toSpliced(i + 1, 0, "internet");
+        } else if (!e.target.checked && has) {
+          cur.pages.enabled = cur.pages.enabled.filter((p) => p !== "internet");
+        }
+      }) }), "Check the connection (latency, jitter, packet loss)"),
     s.internet ? h("div", { class: "form-row" },
       field("Speed test every how many hours (0 = only when tapped)", number("speedtest_hours", 0, 168, 0.5))) : null,
     s.internet ? check("Show my public IP address", "show_ip") : null,
@@ -425,6 +475,15 @@ function renderServices() {
     h("div", { class: "radios", style: { marginTop: "10px" } }, meta.github_colors.map((c) => h("label", {},
       h("input", { type: "radio", name: "ghc", checked: s.github_colors === c, onchange: () => setSvc("github_colors", c) }),
       c === "green" ? "GitHub green" : "The board's amber"))),
+    h("h3", {}, "Media servers (Plex and Jellyfin)"),
+    h("ul", { class: "item-list" }, servers.length ? servers.map((srv, i) => h("li", {},
+      icon("movie"), h("span", {}, h("strong", {}, srv.name), h("span", { class: "hint" }, " " + srv.url)),
+      h("span", { class: "spacer" }),
+      h("button", { type: "button", class: "quiet", onclick: async () => {
+        if (confirm(`Remove ${srv.name}? Its saved token or API key goes too.`)) { await act("media_server_remove", { index: i }); render(); }
+      } }, "Remove"))) : [h("li", { class: "hint" }, "No media servers configured.")]),
+    h("div", { class: "actions-row" },
+      h("button", { type: "button", onclick: () => act("open_terminal", { tool: "media" }) }, "Add a Plex or Jellyfin server")),
     h("h3", {}, "Board address"),
     h("div", { class: "form-row" }, field("Host name or IP address", h("input", { type: "text", value: s.hub_host, spellcheck: "false",
       onchange: (e) => setSvc("hub_host", e.target.value.trim()) }), "deskhub.local, or the board's IP from your router if that name doesn't work.")),

@@ -119,16 +119,24 @@ def install(firmware: pathlib.Path, config: pathlib.Path, build: bool = True, us
     return ok
 
 
+def _resolve_config(arg: str | None) -> pathlib.Path:
+    if arg:
+        return pathlib.Path(arg)
+    cwd_cfg = pathlib.Path.cwd() / "config.toml"
+    return cwd_cfg if cwd_cfg.is_file() else default_config()
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--usb", action="store_true", help="flash over USB even if Wi-Fi would work")
     ap.add_argument("--no-build", action="store_true", help="send the last build without building")
     ap.add_argument("--port", help="COM port for USB (found automatically when only one board is plugged in)")
-    ap.add_argument("--config", default=str(default_config()))
+    ap.add_argument("--config")
     ap.add_argument("--firmware", default=str(FIRMWARE_DIR))
     ap.add_argument("--board-token", help=argparse.SUPPRESS)   # the board's token, when config.toml's is new
     args = ap.parse_args()
-    ok = install(pathlib.Path(args.firmware), pathlib.Path(args.config), build=not args.no_build,
+    cfg_path = _resolve_config(args.config)
+    ok = install(pathlib.Path(args.firmware), cfg_path, build=not args.no_build,
                  usb=args.usb, token=args.board_token, ask_port=(lambda: args.port) if args.port else None)
     sys.exit(0 if ok else 1)
 

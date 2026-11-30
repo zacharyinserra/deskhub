@@ -20,9 +20,11 @@ log = logging.getLogger(__name__)
 HISTORY_DAYS = 7
 
 
-def codex_home() -> pathlib.Path:
+def codex_home(configured: str = "") -> pathlib.Path:
+    if configured and configured.strip():
+        return pathlib.Path(configured.strip()).expanduser()
     env = os.environ.get("CODEX_HOME")
-    return pathlib.Path(env) if env else pathlib.Path.home() / ".codex"
+    return pathlib.Path(env).expanduser() if env else pathlib.Path.home() / ".codex"
 
 
 def _model_name(model: str) -> str:

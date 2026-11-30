@@ -6,14 +6,20 @@ from .steam import steam_installed
 
 log = logging.getLogger(__name__)
 
-ALL_PAGES = ["home", "stats", "ai", "calendar", "weather", "media", "printer", "shortcuts", "timer", "games", "network",
-             "github"]
+ALL_PAGES = ["home", "stats", "ai", "calendar", "weather", "media", "printer", "shortcuts", "timer", "games",
+             "internet", "github"]
+PAGE_ALIASES = {"network": "internet", "net": "internet", "claude": "ai"}
 PAGE_LABELS = {
     "stats": "PC stats", "ai": "AI agent usage", "calendar": "Calendar", "weather": "Weather",
     "media": "Now playing", "printer": "3D printer", "shortcuts": "Shortcuts",
-    "timer": "Timer", "games": "Games", "network": "Internet (a view on the Stats page)",
+    "timer": "Timer", "games": "Games", "internet": "Internet (a view on the Stats page)",
     "github": "GitHub contributions",
 }
+
+
+def normalize_page(name: str) -> str:
+    n = str(name).strip().lower()
+    return PAGE_ALIASES.get(n, n)
 
 
 # The navigation bar's order without a [pages] list: Shortcuts last, by the status icons.
@@ -25,10 +31,13 @@ def enabled_pages(cfg: dict) -> list[str]:
     [pages] enabled (unknown names and repeats dropped). Without a [pages] block everything is on except
     the printer page (on once a printer is configured), the games page (on when Steam
     is installed or [[games]] are configured) and the GitHub page (on when its widget is
-    on Home)."""
+    on Home). Setting [internet] enabled = false also hides the Internet view."""
+    net_off = (cfg.get("internet") or {}).get("enabled") is False
     pages = cfg.get("pages")
     if not isinstance(pages, dict) or not isinstance(pages.get("enabled"), list):
         want = {p for p in ALL_PAGES if p not in ("printer", "games", "github")}
+        if net_off:
+            want.discard("internet")
         if cfg.get("printers"):
             want.add("printer")
         if steam_installed() or cfg.get("games"):
@@ -37,7 +46,10 @@ def enabled_pages(cfg: dict) -> list[str]:
             want.add("github")
         return [p for p in DEFAULT_ORDER if p == "home" or p in want]
     order = ["home"]
-    for name in (str(p).lower() for p in pages["enabled"]):
+    for raw in pages["enabled"]:
+        name = normalize_page(raw)
+        if name == "internet" and net_off:
+            continue
         if name in ALL_PAGES and name not in order:
             order.append(name)
     return order
@@ -53,17 +65,23 @@ def nav_position(cfg: dict) -> str:
     return nav if nav in NAV_POSITIONS else "left"
 
 
-PC_SLEEP_MODES = ("off", "clock", "none")
+PC_SLEEP_MODES = ("screen_off", "clock", "none")
+_SLEEP_ALIASES = {"off": "screen_off", "dark": "screen_off"}
+
+
+def normalize_sleep_mode(value: str) -> str:
+    v = str(value).strip().lower()
+    return _SLEEP_ALIASES.get(v, v)
 
 
 def pc_sleep_mode(cfg: dict) -> str:
     """What the board does while the PC's display sleeps: [display] pc_sleep =
-    "off" (screen dark, default), "clock" (a screensaver clock) or "none"."""
-    mode = str((cfg.get("display") or {}).get("pc_sleep", "off")).strip().lower()
-    return mode if mode in PC_SLEEP_MODES else "off"
+    "screen_off" (screen dark, default; "off" accepted), "clock" or "none"."""
+    mode = normalize_sleep_mode((cfg.get("display") or {}).get("pc_sleep", "screen_off"))
+    return mode if mode in PC_SLEEP_MODES else "screen_off"
 
 
-NIGHT_STYLES = ("off", "clock")
+NIGHT_STYLES = ("screen_off", "clock")
 
 
 def parse_hhmm(text: str) -> int | None:
@@ -84,7 +102,7 @@ def parse_hhmm(text: str) -> int | None:
 def night_schedule(cfg: dict) -> tuple[int, int] | None:
     """[display] night = "23:00-07:00": (start, end) in minutes, or None when off."""
     raw = str((cfg.get("display") or {}).get("night", "")).strip()
-    if "-" not in raw:
+    if raw.lower() in ("", "off", "none") or "-" not in raw:
         return None
     a, b = raw.split("-", 1)
     start, end = parse_hhmm(a), parse_hhmm(b)
@@ -94,39 +112,66 @@ def night_schedule(cfg: dict) -> tuple[int, int] | None:
 
 
 def night_style(cfg: dict) -> str:
-    """[display] night_style = "off" (screen dark, default) or "clock"."""
-    style = str((cfg.get("display") or {}).get("night_style", "off")).strip().lower()
-    return style if style in NIGHT_STYLES else "off"
+    """[display] night_style = "screen_off" (screen dark, default; "off" accepted) or "clock"."""
+    style = normalize_sleep_mode((cfg.get("display") or {}).get("night_style", "screen_off"))
+    return style if style in NIGHT_STYLES else "screen_off"
+
+
+def screen_off_minutes(cfg: dict) -> int:
+    """[display] screen_off_minutes = 0..240 (0 = never turn off from idle)."""
+    raw = (cfg.get("display") or {}).get("screen_off_minutes", 0)
+    if isinstance(raw, bool):
+        return 0
+    try:
+        mins = int(raw)
+    except (TypeError, ValueError):
+        return 0
+    return max(0, min(mins, 240))
+
+
+_WIRE_PAGE = {"internet": "network"}
+_WIRE_SLEEP = {"screen_off": "off"}
+_WIRE_WIDGET = {"ai": "claude", "internet": "net"}
 
 
 def layout_message(cfg: dict) -> dict:
     # The board restarts when "nav" changes, so it always gets one.
+    # Wire names ("network", "off") stay compatible with unflashed older firmware;
+    # newer firmware accepts both the canonical names and the wire names.
     night = night_schedule(cfg)
-    # "ordered": the board lays out its tabs in the order of "pages" (older companions
-    # sent them in a fixed order, which the board ignores).
-    return {"type": "layout", "pages": enabled_pages(cfg), "ordered": True, "nav": nav_position(cfg),
-            "pc_sleep": pc_sleep_mode(cfg),
+    pages = [_WIRE_PAGE.get(p, p) for p in enabled_pages(cfg)]
+    sleep = pc_sleep_mode(cfg)
+    nstyle = night_style(cfg)
+    return {"type": "layout", "pages": pages, "ordered": True, "nav": nav_position(cfg),
+            "pc_sleep": _WIRE_SLEEP.get(sleep, sleep),
+            "screen_off_min": screen_off_minutes(cfg),
             # Always sent, so removing the schedule turns night mode off on the board.
             "night_start": night[0] if night else -1, "night_end": night[1] if night else -1,
-            "night_style": night_style(cfg)}
+            "night_style": _WIRE_SLEEP.get(nstyle, nstyle)}
 
 
 # Home screen widgets, placed in two columns top to bottom. "events" stretches to
 # fill its column. The left column is wider (the big clock fits there).
 HOME_WIDGETS = {
     "clock": "Clock and date",
-    "claude": "Claude limits",
+    "ai": "AI usage",
     "events": "Up next (calendar)",
     "weather": "Weather",
     "media": "Now playing",
     "stats": "PC stats",
     "printer": "3D print progress",
     "game": "Game",
-    "net": "Internet",
+    "internet": "Internet",
     "github": "GitHub contributions",
 }
+WIDGET_ALIASES = {"claude": "ai", "net": "internet", "network": "internet"}
 # Defaults with the slim top bar (the default): the clock widget isn't needed.
-DEFAULT_LEFT = ["claude", "events"]
+DEFAULT_LEFT = ["ai", "events"]
+
+
+def normalize_widget(name: str) -> str:
+    n = str(name).strip().lower()
+    return WIDGET_ALIASES.get(n, n)
 
 
 def home_columns(cfg: dict) -> tuple[list[str], list[str]]:
@@ -137,7 +182,12 @@ def home_columns(cfg: dict) -> tuple[list[str], list[str]]:
         value = home.get(key)
         if not isinstance(value, list):
             return list(default)
-        return [w for w in (str(x).lower() for x in value) if w in HOME_WIDGETS]
+        out = []
+        for x in value:
+            w = normalize_widget(x)
+            if w in HOME_WIDGETS and w not in out:
+                out.append(w)
+        return out
 
     left = column("left", DEFAULT_LEFT)
     right = [w for w in column("right", right_default) if w not in left]
@@ -155,21 +205,21 @@ GRID_COLS, GRID_ROWS = 5, 3
 # Sizes each widget supports: (widths, heights), in grid cells.
 HOME_SIZES = {
     "clock": (range(2, 6), range(1, 3)),
-    "claude": (range(1, 6), range(1, 2)),
+    "ai": (range(1, 6), range(1, 2)),
     "events": (range(2, 6), range(1, 4)),
     "weather": (range(1, 6), range(1, 2)),
     "media": (range(2, 6), range(1, 2)),
     "stats": (range(1, 6), range(1, 2)),
     "printer": (range(2, 6), range(1, 2)),
     "game": (range(2, 6), range(1, 2)),
-    "net": (range(1, 6), range(1, 2)),
+    "internet": (range(1, 6), range(1, 2)),
     "github": (range(2, 6), range(1, 3)),
 }
 
 
 def widget_sizes(name: str) -> list[str]:
     """Sizes a widget supports, like ["2x1", "3x1"]."""
-    ws, hs = HOME_SIZES[name]
+    ws, hs = HOME_SIZES[normalize_widget(name)]
     return [f"{w}x{h}" for h in hs for w in ws]
 
 
@@ -178,9 +228,10 @@ def grid_problem(items: list[dict]) -> list[str]:
     taken: dict[tuple[int, int], str] = {}
     problems = []
     for it in items:
-        name, x, y, w, h = it["widget"], it["x"], it["y"], it["w"], it["h"]
+        raw_name, x, y, w, h = it["widget"], it["x"], it["y"], it["w"], it["h"]
+        name = normalize_widget(raw_name)
         if name not in HOME_SIZES:
-            problems.append(f"{name}: no such widget")
+            problems.append(f"{raw_name}: no such widget")
             continue
         ws, hs = HOME_SIZES[name]
         if w not in ws or h not in hs:
@@ -202,9 +253,10 @@ def grid_problem(items: list[dict]) -> list[str]:
 def place(items: list[tuple[str, int, int]], fixed: list[dict] | None = None) -> tuple[list[dict], list[str]]:
     """Put (widget, w, h) items in the first free spot each, row by row.
     Returns the placed entries and the names that didn't fit."""
-    grid = list(fixed or [])
+    grid = [{**g, "widget": normalize_widget(g["widget"])} for g in (fixed or [])]
     left_out = []
-    for name, w, h in items:
+    for raw_name, w, h in items:
+        name = normalize_widget(raw_name)
         for y in range(GRID_ROWS - h + 1):
             spot = next((x for x in range(GRID_COLS - w + 1)
                          if not grid_problem(grid + [{"widget": name, "x": x, "y": y, "w": w, "h": h}])), None)
@@ -222,11 +274,12 @@ def columns_to_grid(left: list[str], right: list[str]) -> list[dict]:
     grid = []
     for x, w, col in ((0, 3, left), (3, 2, right)):
         y = 0
-        for i, name in enumerate(col):
+        norm_col = [normalize_widget(n) for n in col if normalize_widget(n) in HOME_SIZES]
+        for i, name in enumerate(norm_col):
             if y >= GRID_ROWS:
                 break
             rest = GRID_ROWS - y
-            h = rest if name == "events" and i == len(col) - 1 else 1
+            h = rest if name == "events" and i == len(norm_col) - 1 else 1
             h = min(h, max(HOME_SIZES[name][1]))
             if w in HOME_SIZES[name][0]:
                 grid.append({"widget": name, "x": x, "y": y, "w": w, "h": h})
@@ -246,7 +299,7 @@ def home_grid(cfg: dict) -> list[dict]:
         if not isinstance(e, dict):
             continue
         try:
-            it = {"widget": str(e.get("widget", "")).lower(), "x": int(e.get("x", 0)), "y": int(e.get("y", 0)),
+            it = {"widget": normalize_widget(e.get("widget", "")), "x": int(e.get("x", 0)), "y": int(e.get("y", 0)),
                   "w": int(e.get("w", 1)), "h": int(e.get("h", 1))}
         except (TypeError, ValueError):
             continue
@@ -259,7 +312,7 @@ def home_grid(cfg: dict) -> list[dict]:
 
 
 def home_message(cfg: dict) -> dict:
-    grid = home_grid(cfg)
+    grid = [{**g, "widget": _WIRE_WIDGET.get(g["widget"], g["widget"])} for g in home_grid(cfg)]
     # Columns too, for board firmware from before the grid.
     left = [g["widget"] for g in sorted(grid, key=lambda g: g["y"]) if g["x"] < 3]
     right = [g["widget"] for g in sorted(grid, key=lambda g: g["y"]) if g["x"] >= 3]

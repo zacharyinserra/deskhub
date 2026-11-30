@@ -838,6 +838,16 @@ static bool widget_enabled(int id)
     return W_PAGE[id] < 0 || (g_pages_mask & (1u << W_PAGE[id]));
 }
 
+static int widget_id_by_name(const char *name)
+{
+    if (strcmp(name, "ai") == 0) return W_CLAUDE;
+    if (strcmp(name, "internet") == 0 || strcmp(name, "network") == 0) return W_NET;
+    for (int i = 0; i < W_COUNT; i++) {
+        if (strcmp(name, W_NAMES[i]) == 0) return i;
+    }
+    return -1;
+}
+
 static int parse_column(const char *s, int *ids)
 {
     int n = 0;
@@ -847,12 +857,8 @@ static int parse_column(const char *s, int *ids)
         while (s[len] && s[len] != ',' && s[len] != '|' && len < (int)sizeof(name) - 1) len++;
         memcpy(name, s, len);
         name[len] = 0;
-        for (int i = 0; i < W_COUNT; i++) {
-            if (strcmp(name, W_NAMES[i]) == 0) {
-                ids[n++] = i;
-                break;
-            }
-        }
+        int id = widget_id_by_name(name);
+        if (id >= 0) ids[n++] = id;
         s += len;
         if (*s == ',') s++;
     }
@@ -907,10 +913,7 @@ static void place_grid(const char *s, bool *placed)
             int x, y, w, h;
             if (at && sscanf(at + 1, "%d,%d,%d,%d", &x, &y, &w, &h) == 4) {
                 *at = 0;
-                int id = -1;
-                for (int i = 0; i < W_COUNT; i++) {
-                    if (strcmp(item, W_NAMES[i]) == 0) id = i;
-                }
+                int id = widget_id_by_name(item);
                 if (x < 0) x = 0;
                 if (y < 0) y = 0;
                 if (x + w > GRID_COLS) w = GRID_COLS - x;
@@ -1023,9 +1026,19 @@ void home_create(lv_obj_t *page)
 
 // ---- refresh --------------------------------------------------------------
 
-static void claude_limit(int i, bool has, float pct, time_t reset)
+static const char *tightest_pool_name(const hub_quota_pool_t *pools, int count)
 {
-    char val[16], sub[40];
+    if (count <= 0) return NULL;
+    int best = 0;
+    for (int i = 1; i < count; i++) {
+        if (pools[i].pct < pools[best].pct) best = i;
+    }
+    return pools[best].name[0] ? pools[best].name : NULL;
+}
+
+static void claude_limit(int i, bool has, float pct, time_t reset, const char *pool)
+{
+    char val[16], when[40], sub[64];
     if (!has) {
         lv_label_set_text(s_cl_val[i], "--");
         lv_obj_set_style_text_color(s_cl_val[i], lv_color_hex(COL_MUTED), 0);
@@ -1033,15 +1046,17 @@ static void claude_limit(int i, bool has, float pct, time_t reset)
         lv_label_set_text(s_cl_sub[i], !g_pc_online ? "PC offline" : g_claude.valid ? "No data yet" : "Waiting for PC");
         return;
     }
-    uint32_t color = ui_level_color(pct);
+    uint32_t color = g_claude.limits_remaining ? ui_remaining_color(pct) : ui_level_color(pct);
     snprintf(val, sizeof(val), "%d%%", (int)(pct + 0.5f));
     lv_label_set_text(s_cl_val[i], val);
     lv_obj_set_style_text_color(s_cl_val[i], lv_color_hex(color), 0);
     lv_bar_set_value(s_cl_bar[i], (int)(pct + 0.5f), LV_ANIM_ON);
     ui_bar_set_color(s_cl_bar[i], color);
     // An old reading says so instead of counting down, so it isn't taken as current.
-    if (ui_limits_stale(g_claude.limits_updated)) ui_fmt_asof(sub, sizeof(sub), g_claude.limits_updated);
-    else ui_fmt_countdown(sub, sizeof(sub), reset);
+    if (ui_limits_stale(g_claude.limits_updated)) ui_fmt_asof(when, sizeof(when), g_claude.limits_updated);
+    else ui_fmt_countdown(when, sizeof(when), reset);
+    if (pool) snprintf(sub, sizeof(sub), "%s · %s", pool, when);
+    else strlcpy(sub, when, sizeof(sub));
     lv_label_set_text(s_cl_sub[i], sub);
 }
 
@@ -1051,15 +1066,19 @@ void home_refresh_claude(void)
     if (!s_cl_icon) return;
     lv_image_set_src(s_cl_icon, ui_agent_logo(24));
     lv_obj_set_style_bg_color(s_cl_badge, lv_color_hex(ui_agent_color()), 0);
-    claude_limit(0, c->valid && c->has_5h, c->pct_5h, c->reset_5h);
-    claude_limit(1, c->valid && c->has_7d, c->pct_7d, c->reset_7d);
+    claude_limit(0, c->valid && c->has_5h, c->pct_5h, c->reset_5h, tightest_pool_name(c->pools_5h, c->pool_5h_count));
+    claude_limit(1, c->valid && c->has_7d, c->pct_7d, c->reset_7d, tightest_pool_name(c->pools_7d, c->pool_7d_count));
     if (c->valid && !c->has_5h && c->has_7d && strcmp(c->provider, "codex") == 0) {
         lv_label_set_text(s_cl_sub[0], "No 5-hour limit");
     } else if (c->valid && !c->has_5h && c->has_7d && !ui_limits_stale(c->limits_updated)) {
         // The 5-hour window expired; a new one starts at the next prompt (only
         // known from a recent reading).
-        lv_label_set_text(s_cl_val[0], "0%");
+        lv_label_set_text(s_cl_val[0], c->limits_remaining ? "100%" : "0%");
         lv_obj_set_style_text_color(s_cl_val[0], lv_color_hex(COL_GOOD), 0);
+        if (c->limits_remaining) {
+            lv_bar_set_value(s_cl_bar[0], 100, LV_ANIM_ON);
+            ui_bar_set_color(s_cl_bar[0], COL_GOOD);
+        }
         lv_label_set_text(s_cl_sub[0], "Fresh window ready");
     } else if (c->valid && !c->has_5h && c->has_7d) {
         char sub[40];

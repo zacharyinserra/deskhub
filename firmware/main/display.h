@@ -23,6 +23,8 @@ void display_set_pc_asleep(bool asleep);
 // end_min (minutes after midnight, may cross midnight); start_min -1 turns it off.
 // Saved to NVS so it works without the PC.
 void display_set_night(int start_min, int end_min, int mode);
+// Idle screen timeout in minutes (0 = never); saved to NVS.
+void display_set_screen_off_min(int minutes);
 
 // Simulate a short tap at (x, y), for remote testing.
 void display_inject_tap(uint16_t x, uint16_t y);

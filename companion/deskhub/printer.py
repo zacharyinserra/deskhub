@@ -182,7 +182,7 @@ class Worker(threading.Thread):
         self.entry = entry
         self.label = str(entry.get("name") or entry.get("serial") or "Printer")
         self.serial = str(entry["serial"])
-        self.cloud = entry.get("type") == "cloud"
+        self.cloud = str(entry.get("type") or "").strip().lower() in ("cloud", "bambu_cloud")
         self.get_secret = secret_getter
         self.factory = client_factory
         self.host, self.port, self.tls = host, port, tls
@@ -312,20 +312,21 @@ class PrinterService:
         for e in entries:
             if len(self.workers) >= MAX_PRINTERS:
                 break
-            kind = e.get("type")
+            raw_kind = e.get("type")
+            kind = printer_types.normalize_type(raw_kind)
             if kind in printer_types.BACKENDS:
                 if not e.get("host"):
                     continue
                 try:
                     worker_cls = printer_types.module(kind).WORKER
                 except ModuleNotFoundError:
-                    log.error("printer %s: type %r isn't supported by this version", e.get("name"), kind)
+                    log.error("printer %s: type %r isn't supported by this version", e.get("name"), raw_kind)
                     continue
                 self.workers.append(worker_cls(e, secret_getter))
-            elif kind in (None, "local", "cloud") and e.get("serial"):
+            elif kind in printer_types.BAMBU_TYPES and e.get("serial"):
                 self.workers.append(Worker(e, secret_getter, **worker_kw))
             else:
-                log.error("printer %s: unknown type %r", e.get("name"), kind)
+                log.error("printer %s: unknown type %r", e.get("name"), raw_kind)
 
     def start(self):
         for w in self.workers:

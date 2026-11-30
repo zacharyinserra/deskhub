@@ -4,10 +4,10 @@
 
 // Sections of config.toml the Save button writes.
 const SECTION_NAMES = { home: "Home layout", pages: "Pages", tiles: "Shortcuts", display: "Screen and night",
-                        services: "Options" };
+                        services: "AI, internet and GitHub" };
 // The page a Home widget needs; widgets for hidden pages stay off the board.
-const WIDGET_PAGE = { claude: "ai", events: "calendar", weather: "weather", media: "media", stats: "stats",
-                      printer: "printer", game: "games", net: "network", github: "github" };
+const WIDGET_PAGE = { ai: "ai", claude: "ai", events: "calendar", weather: "weather", media: "media", stats: "stats",
+                      printer: "printer", game: "games", internet: "internet", net: "internet", github: "github" };
 const SWATCHES = ["#3a4256", "#2b2f3a", "#b4413c", "#2f6f5e", "#8a6d1f", "#5b3fa0", "#1f5f8a", "#8a2f6a"];
 
 let token = "";
@@ -137,12 +137,13 @@ const nearest = (list, v) => list.reduce((a, b) => (Math.abs(b - v) < Math.abs(a
 function widgetNote(id) {
   if (id === "clock" && cur.home.header) return "Hidden while the top bar is on";
   const page = WIDGET_PAGE[id];
-  if (page === "network" && !cur.pages.enabled.includes(page)) return "Hidden: Internet is off on the Pages tab";
+  if (page === "internet" && (!cur.pages.enabled.includes(page) || !cur.services.internet))
+    return "Hidden: Internet is off";
   if (page && !cur.pages.enabled.includes(page)) return `Hidden: the ${pageLabel(page)} page is off`;
   return "";
 }
 
-function renderBoard() {
+function renderHomePreview() {
   const g = geometry(cur.pages.nav, cur.home.header);
   const board = h("div", { class: "board", role: "group", "aria-label": "Home screen preview, 800 by 480" });
   const wrap = h("div", { class: "board-wrap" }, board);
@@ -152,7 +153,7 @@ function renderBoard() {
   const rail = h("div", { class: "rail " + (side ? "side" : "bottom"),
                           style: side ? { left: cur.pages.nav === "left" ? "0" : "712px" } : {} });
   for (const p of cur.pages.enabled) {
-    if (p === "network") continue;   // a view inside PC stats, not a tab
+    if (p === "internet") continue;   // a view inside PC stats, not a tab
     const pm = meta.pages.find((x) => x.id === p);
     rail.append(h("div", { class: "tab" + (p === "home" ? " on" : ""), title: pm.label }, icon(pm.icon)));
   }
@@ -339,7 +340,7 @@ function addWidget(id) {
 
 function renderHome() {
   const placed = new Set(cur.home.grid.map((g) => g.widget));
-  const board = renderBoard();
+  const board = renderHomePreview();
   const palette = h("div", { class: "palette" });
   const free = meta.widgets.filter((w) => !placed.has(w.id));
   if (!free.length) palette.append(h("p", { class: "empty" }, "Every widget is on Home."));
@@ -388,9 +389,9 @@ function renderHome() {
 
 // ---- Pages --------------------------------------------------------------------
 
-// Internet isn't a tab of its own on the board: "network" in the enabled list turns on
+// Internet isn't a tab of its own on the board: "internet" in the enabled list turns on
 // the Internet view inside PC stats, so it's a switch under that row, not a page here.
-const NET = "network";
+const NET = "internet";
 
 function renderPages() {
   const netOn = cur.pages.enabled.includes(NET);
@@ -438,9 +439,11 @@ function renderPages() {
     list.append(li);
     if (id === "stats") {
       list.append(h("li", { class: "sub" + (on ? "" : " hidden-page") },
-        h("input", { type: "checkbox", checked: netOn, disabled: !on, "aria-label": "Show Internet on the PC stats page",
+        h("input", { type: "checkbox", checked: netOn && cur.services.internet, disabled: !on,
+                     "aria-label": "Show Internet on the PC stats page",
                      onchange: (e) => update(() => {
                        cur.pages.enabled = e.target.checked ? withNet(tabs) : tabs;
+                       cur.services.internet = e.target.checked;
                      }) }),
         icon("public"), "Internet",
         h("span", { class: "hint" }, "a view on PC stats: latency, outages, speed tests")));
@@ -560,15 +563,25 @@ function renderTileForm() {
       h("div", { class: "icon-pick", role: "group", "aria-label": "Icon" },
         meta.icons.map((name) => h("button", { type: "button", title: name, "aria-label": name, "aria-pressed": String(t.icon === name),
                                                onclick: () => set("icon", name) }, icon(name))))),
-    h("div", { class: "field" }, h("span", { class: "hint" }, "Colour"),
+    h("div", { class: "field" }, h("span", { class: "hint" }, "Color"),
       h("div", { class: "swatches" },
         SWATCHES.map((c) => h("button", { type: "button", style: { background: c }, title: c, "aria-label": c,
                                           "aria-pressed": String(t.color.toLowerCase() === c), onclick: () => set("color", c) })),
-        h("input", { type: "color", value: /^#[0-9a-f]{6}$/i.test(t.color) ? t.color : "#3a4256", "aria-label": "Other colour",
+        h("input", { type: "color", value: /^#[0-9a-f]{6}$/i.test(t.color) ? t.color : "#3a4256", "aria-label": "Other color",
                      onchange: (e) => set("color", e.target.value) }))),
+    h("label", { class: "field" }, h("span", {}, "Light up on the board"),
+      h("select", { onchange: (e) => update(() => {
+        if (e.target.value === "auto") delete cur.tiles[selTile].state;
+        else cur.tiles[selTile].state = e.target.value;
+      }) }, [
+        ["auto", "Automatic (mic and speaker mute buttons)"],
+        ["none", "Never"],
+        ["mic_mute", "While microphone is muted"],
+        ["speaker_mute", "While speakers are muted"],
+      ].map(([v, label]) => h("option", { value: v, selected: (t.state || "auto") === v }, label)))),
     h("div", { class: "row" },
       h("button", { type: "button", onclick: () => update(() => { cur.tiles.splice(selTile, 1); selTile = Math.min(selTile, cur.tiles.length - 1); }) },
-        "Delete tile")));
+        "Delete shortcut")));
 }
 
 function renderTiles() {
@@ -593,8 +606,8 @@ function renderDisplay() {
   const d = cur.display;
   const [start, end] = d.night ? d.night.split("-") : ["", ""];
   const setNight = (s, e) => update(() => { d.night = s && e ? `${s}-${e}` : ""; });
-  const sleepText = { off: "Turn the screen off", clock: "Clock", none: "Stay as it is" };
-  const nightText = { off: "Screen off", clock: "Clock" };
+  const sleepText = { screen_off: "Turn the screen off", clock: "Clock", none: "Stay as it is" };
+  const nightText = { screen_off: "Screen off", clock: "Clock" };
   return [
     h("h2", {}, "Screen and night"),
     h("h3", {}, "While the PC's display is asleep"),
@@ -602,6 +615,11 @@ function renderDisplay() {
       h("input", { type: "radio", name: "pcs", checked: d.pc_sleep === m, onchange: () => update(() => { d.pc_sleep = m; }) }),
       sleepText[m] ?? m))),
     h("p", { class: "hint" }, "A touch brings the board back for a minute."),
+    h("h3", {}, "Idle screen timeout"),
+    h("label", { class: "inline" }, "Turn the screen off after",
+      h("input", { type: "number", min: 0, max: 240, value: d.screen_off_minutes ?? 0, class: "num",
+                   onchange: (e) => update(() => { d.screen_off_minutes = e.target.value === "" ? 0 : Number(e.target.value); }) }),
+      "idle minutes", h("span", { class: "hint" }, "0 keeps it on; any touch or new media wakes it")),
     h("h3", {}, "Night mode"),
     h("label", { class: "toggle" },
       h("input", { type: "checkbox", checked: !!d.night, onchange: (e) => setNight(e.target.checked ? "23:00" : "", "07:00") }),

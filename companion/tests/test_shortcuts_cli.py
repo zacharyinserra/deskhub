@@ -35,7 +35,8 @@ def drive(path, answers):
 
 
 def tiles(path):
-    return tomlkit.parse(path.read_text(encoding="utf-8")).unwrap().get("tiles", [])
+    d = tomlkit.parse(path.read_text(encoding="utf-8")).unwrap()
+    return d.get("shortcuts", d.get("tiles", []))
 
 
 # The icon list matches what the firmware can draw.
@@ -88,10 +89,11 @@ with tempfile.TemporaryDirectory() as d:
     out = drive(path, ["2", ""])
     check("at most 16" in out and len(tiles(path)) == 16, "no more than 16 buttons")
 
-    # A config without any tiles yet.
+    # A config without any tiles yet writes canonical [[shortcuts]] and omits unused target on lock.
     path.write_text('[hub]\ntoken = "x"\n', encoding="utf-8")
     drive(path, ["1", "2", "Lock", "lock", "", "", ""])
-    check(tiles(path) == [{"label": "Lock", "icon": "lock", "color": "#3a4256", "action": "lock", "target": ""}],
-          "first tile in an empty config")
+    check("[[shortcuts]]" in path.read_text(encoding="utf-8")
+          and tiles(path) == [{"label": "Lock", "icon": "lock", "color": "#3a4256", "action": "lock"}],
+          f"first shortcut in an empty config: {tiles(path)}")
 
 print("\nPROBLEMS:" if problems else "\nOK", problems if problems else "")

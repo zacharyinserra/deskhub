@@ -192,6 +192,7 @@ static void on_claude(const cJSON *m)
     const cJSON *limits = cJSON_GetObjectItemCaseSensitive(m, "limits");
     const cJSON *w5 = cJSON_GetObjectItemCaseSensitive(limits, "five_hour");
     const cJSON *w7 = cJSON_GetObjectItemCaseSensitive(limits, "seven_day");
+    c.limits_remaining = get_bool(limits, "remaining") || strcmp(c.provider, "antigravity") == 0;
     c.limits_updated = (time_t)get_num(limits, "updated", 0);
     if (cJSON_IsObject(w5)) {
         c.has_5h = true;
@@ -202,6 +203,21 @@ static void on_claude(const cJSON *m)
         c.has_7d = true;
         c.pct_7d = get_num(w7, "pct", 0);
         c.reset_7d = (time_t)get_num(w7, "reset", 0);
+    }
+    const cJSON *pit;
+    cJSON_ArrayForEach(pit, cJSON_GetObjectItemCaseSensitive(limits, "pools_5h")) {
+        if (c.pool_5h_count >= HUB_CLAUDE_POOLS) break;
+        hub_quota_pool_t *qp = &c.pools_5h[c.pool_5h_count++];
+        copy_str(qp->name, sizeof(qp->name), pit, "name");
+        qp->pct = get_num(pit, "pct", 0);
+        qp->reset = (time_t)get_num(pit, "reset", 0);
+    }
+    cJSON_ArrayForEach(pit, cJSON_GetObjectItemCaseSensitive(limits, "pools_7d")) {
+        if (c.pool_7d_count >= HUB_CLAUDE_POOLS) break;
+        hub_quota_pool_t *qp = &c.pools_7d[c.pool_7d_count++];
+        copy_str(qp->name, sizeof(qp->name), pit, "name");
+        qp->pct = get_num(pit, "pct", 0);
+        qp->reset = (time_t)get_num(pit, "reset", 0);
     }
 
     const cJSON *block = cJSON_GetObjectItemCaseSensitive(m, "block");
@@ -288,9 +304,12 @@ static void on_layout(const cJSON *m)
     int n = 0;
     const cJSON *it;
     cJSON_ArrayForEach(it, cJSON_GetObjectItemCaseSensitive(m, "pages")) {
-        if (!cJSON_IsString(it)) continue;
+        if (!cJSON_IsString(it) || !it->valuestring) continue;
+        const char *val = it->valuestring;
+        if (strcmp(val, "internet") == 0 || strcmp(val, "net") == 0) val = "network";
+        else if (strcmp(val, "claude") == 0) val = "ai";
         for (int i = 0; i < (int)(sizeof(names) / sizeof(names[0])); i++) {
-            if (strcmp(it->valuestring, names[i]) == 0) {
+            if (strcmp(val, names[i]) == 0) {
                 if (!(mask & (1u << i)) && n < (int)sizeof(order)) order[n++] = (uint8_t)i;
                 mask |= 1u << i;
             }
@@ -308,16 +327,19 @@ static void on_layout(const cJSON *m)
     else if (!strcmp(nav, "right")) ui_set_nav(1);
     else if (!strcmp(nav, "bottom")) ui_set_nav(2);
     display_unlock();
-    // "pc_sleep": what the board does while the PC's display sleeps: "off" | "clock" | "none".
-    char sleep[8];
+    // "pc_sleep": what the board does while the PC's display sleeps: "screen_off" ("off") | "clock" | "none".
+    char sleep[16];
     copy_str(sleep, sizeof(sleep), m, "pc_sleep");
     if (!strcmp(sleep, "none")) display_set_pc_sleep_mode(PC_SLEEP_NONE);
     else if (!strcmp(sleep, "clock")) display_set_pc_sleep_mode(PC_SLEEP_CLOCK);
-    else if (!strcmp(sleep, "off")) display_set_pc_sleep_mode(PC_SLEEP_OFF);
+    else if (!strcmp(sleep, "off") || !strcmp(sleep, "screen_off")) display_set_pc_sleep_mode(PC_SLEEP_OFF);
+    if (cJSON_IsNumber(cJSON_GetObjectItemCaseSensitive(m, "screen_off_min"))) {
+        display_set_screen_off_min((int)get_num(m, "screen_off_min", 0));
+    }
     // Night mode: "night_start"/"night_end" in minutes after midnight (-1 = off),
-    // "night_style": "off" | "clock". Only companions that know about it send it.
+    // "night_style": "screen_off" ("off") | "clock". Only companions that know about it send it.
     if (cJSON_GetObjectItemCaseSensitive(m, "night_start")) {
-        char style[8];
+        char style[16];
         copy_str(style, sizeof(style), m, "night_style");
         display_set_night((int)get_num(m, "night_start", -1), (int)get_num(m, "night_end", -1),
                           strcmp(style, "clock") == 0 ? PC_SLEEP_CLOCK : PC_SLEEP_OFF);
@@ -576,7 +598,7 @@ static void on_text(int fd, char *text)
         else if (strcmp(type, "media") == 0) on_media(m);
         else if (strcmp(type, "media_server") == 0) on_media_server(m);
         else if (strcmp(type, "events") == 0) on_events(m);
-        else if (strcmp(type, "tiles") == 0) on_tiles(m);
+        else if (strcmp(type, "tiles") == 0 || strcmp(type, "shortcuts") == 0) on_tiles(m);
         else if (strcmp(type, "ai") == 0 || strcmp(type, "claude") == 0) on_claude(m);
         else if (strcmp(type, "printer") == 0) on_printer(m);
         else if (strcmp(type, "layout") == 0) on_layout(m);
@@ -585,7 +607,7 @@ static void on_text(int fd, char *text)
         else if (strcmp(type, "alert") == 0) on_alert(m);
         else if (strcmp(type, "tile_state") == 0) on_tile_state(m);
         else if (strcmp(type, "steam") == 0) on_steam(m);
-        else if (strcmp(type, "net") == 0) on_net(m);
+        else if (strcmp(type, "net") == 0 || strcmp(type, "internet") == 0) on_net(m);
         else if (strcmp(type, "github") == 0) on_github(m);
         else if (strcmp(type, "ping") == 0) { /* keeps the link marked online */ }
         else ESP_LOGD(TAG, "unknown type %s", type);

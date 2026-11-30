@@ -19,6 +19,7 @@ from PIL import Image, ImageChops, ImageDraw
 LOGOS = {
     "claude": ("claude.svg", (0xD9, 0x77, 0x57), (24, 32)),
     "codex": ("openai.svg", (0xF2, 0xF3, 0xFA), (24, 32)),
+    "antigravity": ("antigravity.svg", (0x42, 0x85, 0xF4), (24, 32)),
 }
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent / "main"

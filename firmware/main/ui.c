@@ -134,20 +134,30 @@ static bool agent_is_codex(void)
     return strcmp(g_claude.provider, "codex") == 0;
 }
 
+static bool agent_is_antigravity(void)
+{
+    return strcmp(g_claude.provider, "antigravity") == 0;
+}
+
 const lv_image_dsc_t *ui_agent_logo(int size)
 {
     if (agent_is_codex()) return size >= 32 ? &logo_codex_32 : &logo_codex_24;
+    if (agent_is_antigravity()) return size >= 32 ? &logo_antigravity_32 : &logo_antigravity_24;
     return size >= 32 ? &logo_claude_32 : &logo_claude_24;
 }
 
 const char *ui_agent_name(void)
 {
-    return agent_is_codex() ? "Codex" : "Claude Code";
+    if (agent_is_codex()) return "Codex";
+    if (agent_is_antigravity()) return "Antigravity";
+    return "Claude Code";
 }
 
 uint32_t ui_agent_color(void)
 {
-    return agent_is_codex() ? 0x10a37f : 0xd97757;
+    if (agent_is_codex()) return 0x10a37f;
+    if (agent_is_antigravity()) return 0x4285f4;
+    return 0xd97757;
 }
 
 // ---- shared helpers --------------------------------------------------------

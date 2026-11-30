@@ -44,11 +44,12 @@ def _ensure_page(doc):
 
 
 def _same(a, b) -> bool:
-    if a.get("type") in ("local", "cloud") and b.get("type") in ("local", "cloud"):
+    ta, tb = ptypes.normalize_type(a.get("type")), ptypes.normalize_type(b.get("type"))
+    if ta in ptypes.BAMBU_TYPES and tb in ptypes.BAMBU_TYPES:
         return a.get("serial") == b.get("serial")
-    if a.get("type") != b.get("type"):
+    if ta != tb:
         return False
-    spec = _spec(str(a.get("type", "")))
+    spec = _spec(ta)
     port = spec.default_port if spec else 0
     return (a.get("host"), int(a.get("port", port))) == (b.get("host"), int(b.get("port", port)))
 
@@ -71,20 +72,22 @@ def _add(path, doc, entry: dict) -> bool:
 
 
 def _spec(kind: str):
+    norm = ptypes.normalize_type(kind)
     try:
-        return ptypes.module(kind).SPEC if kind in ptypes.BACKENDS else None
+        return ptypes.module(norm).SPEC if norm in ptypes.BACKENDS else None
     except ModuleNotFoundError:
         return None
 
 
 def describe(p) -> str:
-    spec = _spec(str(p.get("type", "")))
+    kind = ptypes.normalize_type(p.get("type"))
+    spec = _spec(kind)
     if spec:
         brand = spec.brand or spec.type
         return (f"{p.get('name', '')}  [{p.get('model') or spec.default_model}, {brand} "
                 f"{p.get('host', '')}:{p.get('port', spec.default_port)}]")
     model = p.get("model") or MODELS.get(str(p.get("serial", ""))[:3], "")
-    where = f"LAN {p.get('host', '')}" if p.get("type") == "local" else f"cloud {p.get('account', '')}"
+    where = f"LAN {p.get('host', '')}" if kind == "bambu_lan" else f"cloud {p.get('account', '')}"
     return f"{p.get('name', '')}  [{model + ', ' if model else ''}{where}, serial {p.get('serial', '')}]"
 
 
@@ -155,7 +158,7 @@ Bambu cloud
     doc = load(path)
     added = 0
     for d in chosen:
-        entry = {"name": d["name"], "type": "cloud", "serial": d["serial"],
+        entry = {"name": d["name"], "type": "bambu_cloud", "serial": d["serial"],
                  "account": email, "region": region}
         if d["model"]:
             entry["model"] = d["model"]
@@ -194,7 +197,7 @@ Local (LAN) printer
     if not ok and ask("Save it anyway? (y/n)", "n").lower() != "y":
         return
     _keyring().set_password(cloud.SERVICE, lan_key(serial), code)
-    if _add(path, load(path), {"name": name, "type": "local", "serial": serial, "host": host}):
+    if _add(path, load(path), {"name": name, "type": "bambu_lan", "serial": serial, "host": host}):
         print(f"Access code saved to the credential store, printer saved to {path}.")
         print("Restart the companion to pick it up.")
 
@@ -267,16 +270,21 @@ def cmd_remove(path):
     del printers[int(n) - 1]
     write(path, doc)
     print("Removed.")
-    spec = _spec(str(gone.get("type", "")))
+    gone_kind = ptypes.normalize_type(gone.get("type"))
+    spec = _spec(gone_kind)
     if spec:
         host, port = str(gone.get("host", "")), int(gone.get("port", spec.default_port))
+        raw_type = str(gone.get("type", spec.type))
         service, key = poll.SERVICE, poll.secret_key(spec.type, host, port)
         try:
             if _keyring().get_password(service, key) is None:
-                return
+                alt = poll.secret_key(raw_type, host, port)
+                if raw_type == spec.type or _keyring().get_password(service, alt) is None:
+                    return
+                key = alt
         except Exception:
             return
-    elif gone.get("type") == "local":
+    elif gone_kind == "bambu_lan":
         service, key = cloud.SERVICE, lan_key(str(gone.get("serial", "")))
     elif not any(p.get("account") == gone.get("account") for p in printers):
         service, key = cloud.SERVICE, str(gone.get("account", ""))
@@ -304,13 +312,17 @@ def _commands() -> dict:
 
 def main():
     cmds = _commands()
+    aliases = {"add-bambu-cloud": "add-cloud", "add-bambu_cloud": "add-cloud",
+               "add-bambu-lan": "add-local", "add-bambu_lan": "add-local",
+               "add-snapmaker-sacp": "add-snapmaker_sacp"}
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--config")
-    ap.add_argument("command", nargs="?", choices=list(cmds))
+    ap.add_argument("command", nargs="?", choices=list(cmds) + list(aliases))
     args = ap.parse_args()
     path = find_config(args.config)
     if args.command:
-        cmds[args.command][1](path)
+        cmd_key = aliases.get(args.command, args.command)
+        cmds[cmd_key][1](path)
         return
     menu(path)
 

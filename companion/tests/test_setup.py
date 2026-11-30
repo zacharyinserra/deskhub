@@ -48,9 +48,9 @@ fw = root / "firmware"; fw.mkdir()
                               'CONFIG_HUB_FAHRENHEIT=y\n# CONFIG_HUB_24H is not set\n')
 conf = root / "config.toml"
 shutil.copy(pathlib.Path(__file__).parent.parent / "config.example.toml", conf)
-# Wi-Fi, city, pick, F, 24h, calendars, printers, media servers, games, shortcuts, 11 pages (hide Weather and Games), nav bar, top bar, home (keep? no; events 2x2, a bad name, weather default, events again, stats with a bad size), PC sleep, night (bad, good, style), internet (on, speed test hours, IP), GitHub token, live limits, alerts, hooks, idle seconds, flash, start with Windows
+# Wi-Fi, city, pick, F, 24h, calendars, printers, media servers, games, shortcuts, 11 pages (hide Weather and Games), nav bar, top bar, home (keep? no; events 2x2, a bad name, weather default, events again, stats with a bad size), PC sleep, idle screen timeout, night (bad, good, style), internet (on, speed test hours, IP), GitHub token, AI agent (keep auto -> live limits, alerts, hooks, idle seconds), flash, start with Windows
 answers = iter(["", "Charlotte, NC", "1", "", "", "n", "n", "n", "n", "n",
-                "", "", "", "n", "", "", "", "", "n", "", "", "bottom", "y", "n", "events", "2x2", "bogus", "weather", "", "events", "stats", "9x9", "3x1", "", "clock", "25:00-7", "11pm-7:30am", "clock", "", "", "", "n", "y", "", "", "", "codex", "n", "y"])
+                "", "", "", "n", "", "", "", "", "n", "", "", "bottom", "y", "n", "events", "2x2", "bogus", "weather", "", "events", "stats", "9x9", "3x1", "", "clock", "", "25:00-7", "11pm-7:30am", "clock", "", "", "", "n", "", "y", "", "", "", "n", "y"])
 builtins.input = lambda prompt="": next(answers)
 # Never touch the real Claude Code settings: point the alerts step at a temp file.
 s.CLAUDE_SETTINGS = root / "claude_settings.json"
@@ -78,7 +78,7 @@ check(s.read_kconfig(out, "HUB_TZ") == "EST5EDT,M3.2.0,M11.1.0", "tz saved")
 check(s.read_kconfig(out, "HUB_WIFI_PASSWORD") == "secret123", "password kept")
 token = s.read_kconfig(out, "HUB_TOKEN")
 check(token != "change-me" and f'token = "{token}"' in conf.read_text(), "token synced to config.toml")
-check("# Shortcut tiles" in conf.read_text(), "config comments kept")
+check("# Shortcut buttons" in conf.read_text(), "config comments kept")
 import tomllib as _t
 _home = _t.loads(conf.read_text())["home"]
 check(_home == {"header": True, "grid": [
@@ -86,9 +86,12 @@ check(_home == {"header": True, "grid": [
     {"widget": "weather", "x": 2, "y": 0, "w": 2, "h": 1},
     {"widget": "stats", "x": 2, "y": 1, "w": 3, "h": 1}]}, f"home grid saved: {_home}")
 check("live_limits = true" in conf.read_text(), "live limits turned on")
-check('agent = "codex"' in conf.read_text(), "AI agent saved")
 check(installer_calls == [("hooks",)], f"alerts step installs the hooks: {installer_calls}")
 check("alerts = true" in conf.read_text(), "alerts kept on")
+answers = iter(["codex", "C:/codex"])
+s.step_ai(conf)
+check('agent = "codex"' in conf.read_text() and _t.loads(conf.read_text())["codex"]["home"] == "C:/codex",
+      "AI agent and Codex home saved")
 
 # Turning alerts off with hooks installed offers to remove them; old hooks get updated.
 import json as _j
@@ -103,15 +106,19 @@ s.step_alerts(conf)
 check(installer_calls == [("hooks",)], f"outdated hooks get updated: {installer_calls}")
 import tomllib
 pages = tomllib.loads(conf.read_text())["pages"]["enabled"]
-check(pages == ["home", "stats", "ai", "calendar", "media", "printer", "timer", "network", "shortcuts"], f"pages saved: {pages}")
+check(pages == ["home", "stats", "ai", "calendar", "media", "printer", "timer", "internet", "shortcuts"], f"pages saved: {pages}")
 check("# Home is always shown" in conf.read_text(), "pages comment kept")
 from deskhub.pages import layout_message
+check("network" in layout_message(tomllib.loads(conf.read_text()))["pages"], "internet sent as network on wire")
 check(tomllib.loads(conf.read_text())["pages"].get("nav") == "bottom", "nav bar position saved")
 check(layout_message(tomllib.loads(conf.read_text()))["nav"] == "bottom", "nav sent to the board")
 check(tomllib.loads(conf.read_text())["display"]["pc_sleep"] == "clock", "PC sleep mode saved")
 check(layout_message(tomllib.loads(conf.read_text()))["pc_sleep"] == "clock", "PC sleep mode sent to the board")
-check(layout_message({})["pc_sleep"] == "off" and layout_message({"display": {"pc_sleep": "nap"}})["pc_sleep"] == "off",
-      "PC sleep defaults to off")
+check(layout_message({})["pc_sleep"] == "off"
+      and layout_message({"display": {"pc_sleep": "screen_off"}})["pc_sleep"] == "off"
+      and layout_message({"display": {"pc_sleep": "off"}})["pc_sleep"] == "off"
+      and layout_message({"display": {"pc_sleep": "nap"}})["pc_sleep"] == "off",
+      "PC sleep defaults and aliases map to off on wire")
 _d = tomllib.loads(conf.read_text())["display"]
 check(_d.get("night") == "11pm-7:30am" and _d.get("night_style") == "clock", f"night mode saved: {_d}")
 _m = layout_message(tomllib.loads(conf.read_text()))

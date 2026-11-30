@@ -137,6 +137,10 @@ def cmd_add(path: pathlib.Path, windows=None):
             row["process"] = proc
         if title:
             row["title"] = title
+        elif not picked:
+            match = ask("Or text its command line must contain (optional)")
+            if match:
+                row["match"] = match
     image = ask("Cover picture: a file path or https URL (optional)")
     if image:
         image = image.strip('"')

@@ -25,7 +25,7 @@ import tomlkit
 
 from .__main__ import find_config
 from .appdirs import bundle_dir, console_python
-from .pages import ALL_PAGES, PAGE_LABELS, enabled_pages
+from .pages import ALL_PAGES, PAGE_LABELS, enabled_pages, screen_off_minutes
 
 GEOCODE_URL = "https://geocoding-api.open-meteo.com/v1/search"
 
@@ -221,14 +221,16 @@ def step_clock(cfg: str, heading_too: bool = True) -> str:
     return set_kconfig(cfg, "HUB_24H", yes("24-hour clock", is_24))
 
 
-def step_screen(cfg: str) -> str:
+def step_screen(config_path: pathlib.Path):
     heading("Screen timeout")
     print("The board can turn its screen off when nobody has touched it for a while; a touch,\n"
           "or new media starting, turns it back on. This is apart from screen sleep with the\n"
           "PC and night mode (uv run deskhub-setup display).")
-    current = int(read_kconfig(cfg, "HUB_SCREEN_OFF_MIN") or 0)
-    minutes = ask_number("Turn the screen off after this many idle minutes, 0 = never", current, 0, 240)
-    return set_kconfig(cfg, "HUB_SCREEN_OFF_MIN", int(minutes)) if minutes != current else cfg
+    doc = tomlkit.parse(config_path.read_text(encoding="utf-8"))
+    current = screen_off_minutes(doc.unwrap())
+    minutes = int(ask_number("Turn the screen off after this many idle minutes, 0 = never", current, 0, 240))
+    if minutes != current:
+        save_section(config_path, "display", {"screen_off_minutes": minutes})
 
 
 def step_hub(config_path: pathlib.Path):
@@ -336,22 +338,103 @@ def step_alerts(config_path: pathlib.Path):
             save_section(config_path, "claude", {"idle_alert_seconds": secs})
 
 
-def step_agent(config_path: pathlib.Path):
+def step_agent(config_path: pathlib.Path) -> str:
     heading("AI agent")
-    print("The AI page can show Claude Code or OpenAI Codex usage. 'auto' shows whichever\n"
-          "you used most recently.")
+    print("The AI page can show Claude Code, OpenAI Codex or Antigravity usage. 'auto' shows\n"
+          "whichever you used most recently.")
     doc = tomlkit.parse(config_path.read_text(encoding="utf-8"))
     ai = doc.get("ai") or tomlkit.table()
     current = str(ai.get("agent", "auto"))
     while True:
-        agent = ask("Which AI agent should the AI page show? auto/claude/codex", current).lower()
-        if agent in ("auto", "claude", "codex"):
+        agent = ask("Which AI agent should the AI page show? auto/claude/codex/antigravity", current).lower()
+        if agent in ("auto", "claude", "codex", "antigravity"):
             break
-        print("Type auto, claude or codex.")
+        print("Type auto, claude, codex or antigravity.")
     if ai.get("agent") != agent:
         ai["agent"] = agent
         doc["ai"] = ai
         config_path.write_text(tomlkit.dumps(doc), encoding="utf-8")
+    return agent
+
+
+def step_codex(config_path: pathlib.Path):
+    heading("Codex")
+    current = str(section(config_path, "codex").get("home", ""))
+    home = ask("Codex data folder (Enter for default ~/.codex)", current).strip()
+    if home != current:
+        save_section(config_path, "codex", {"home": home})
+
+
+def install_agy_cli() -> bool:
+    if sys.platform == "win32":
+        cmd = ["powershell", "-NoProfile", "-Command", "irm https://antigravity.google/cli/install.ps1 | iex"]
+    else:
+        cmd = ["sh", "-c", "curl -fsSL https://antigravity.google/cli/install.sh | sh"]
+    return subprocess.run(cmd).returncode == 0
+
+
+def run_agy_signin(agy_bin: str) -> bool:
+    print("Launching `agy` — complete the Google sign-in prompt, then exit (`Ctrl+D` twice or `/exit`).")
+    return subprocess.run([agy_bin]).returncode == 0
+
+
+def step_antigravity(config_path: pathlib.Path):
+    import tempfile
+
+    from .antigravity_live import STATUS_FILE, fetch_agy_usage, find_agy
+
+    heading("Antigravity")
+    print("Desk Hub polls `agy --print /usage --output-format json` for live Gemini and\n"
+          "Claude/GPT remaining quotas, and reads transcripts across ~/.gemini/{antigravity,\n"
+          "antigravity-ide,antigravity-cli}.")
+    cur = section(config_path, "antigravity")
+    cur_live = bool(cur.get("live_limits", True))
+    cur_home = str(cur.get("home", ""))
+    live = yes("Poll live remaining quota via the `agy` CLI", cur_live)
+    home = ask("Antigravity base folder (Enter for default ~/.gemini)", cur_home).strip()
+    if (live, home) != (cur_live, cur_home):
+        save_section(config_path, "antigravity", {"live_limits": live, "home": home})
+
+    if not live:
+        return
+    agy = find_agy()
+    if not agy:
+        print("The `agy` CLI isn't installed on this PC yet.")
+        if yes("Install the `agy` CLI now", False) and install_agy_cli():
+            agy = find_agy()
+    if not agy:
+        print("Install `agy` later with: irm https://antigravity.google/cli/install.ps1 | iex")
+        return
+
+    limits, err = fetch_agy_usage(agy)
+    if not limits:
+        print(f"Couldn't read quota yet ({err}).")
+        if yes("Launch `agy` now to sign into your Google account", False):
+            run_agy_signin(agy)
+            limits, err = fetch_agy_usage(agy)
+    if limits:
+        try:
+            STATUS_FILE.parent.mkdir(parents=True, exist_ok=True)
+            fd, tmp = tempfile.mkstemp(dir=STATUS_FILE.parent, suffix=".tmp")
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                json.dump(limits, f)
+            os.replace(tmp, STATUS_FILE)
+        except OSError:
+            pass
+        parts = ([f"{p['name']} 5h: {p['pct']:.0f}%" for p in limits.get("pools_5h", [])] +
+                 [f"{p['name']} 7d: {p['pct']:.0f}%" for p in limits.get("pools_7d", [])])
+        print("Remaining quota: " + (", ".join(parts) if parts else "OK"))
+
+
+def step_ai(config_path: pathlib.Path, focus: str | None = None):
+    agent = step_agent(config_path)
+    if focus == "codex" or agent == "codex":
+        step_codex(config_path)
+    if focus == "antigravity" or agent == "antigravity":
+        step_antigravity(config_path)
+    if focus == "claude" or (focus not in ("codex", "antigravity") and agent in ("auto", "claude")):
+        step_live_limits(config_path)
+        step_alerts(config_path)
 
 
 def step_calendars(config_path: pathlib.Path, ask_first: bool = True):
@@ -375,21 +458,32 @@ def step_printers(config_path: pathlib.Path, ask_first: bool = True):
 
 
 def media_server_entries(config_path: pathlib.Path) -> list[dict]:
+    from .media_server import configured_media
+
     doc = tomlkit.parse(config_path.read_text(encoding="utf-8"))
-    return [dict(e) for e in doc.get("media_servers") or []]
+    entries, _ = configured_media(doc.unwrap())
+    return entries
 
 
 def save_media_servers(config_path: pathlib.Path, entries: list[dict]):
     doc = tomlkit.parse(config_path.read_text(encoding="utf-8"))
     if "media_servers" in doc:
         del doc["media_servers"]
+    media = doc.get("media")
+    if media is not None and "servers" in media:
+        del media["servers"]
     if entries:
+        if media is None:
+            media = tomlkit.table()
+            doc["media"] = media
         aot = tomlkit.aot()
         for e in entries:
             t = tomlkit.table()
             t.update(e)
             aot.append(t)
-        doc["media_servers"] = aot
+        media["servers"] = aot
+    elif media is not None and not len(media):
+        del doc["media"]
     config_path.write_text(tomlkit.dumps(doc), encoding="utf-8")
 
 
@@ -536,9 +630,9 @@ def step_game_presets(config_path: pathlib.Path):
 
     names = [p["name"] for p in PRESETS]
     opts = section(config_path, "game_presets")
-    print("\nPopular games are recognised without any setup:")
+    print("\nPopular games are recognized without any setup:")
     print(textwrap.fill(", ".join(names), 78, initial_indent="  ", subsequent_indent="  "))
-    on = yes("Recognise these games", bool(opts.get("enabled", True)))
+    on = yes("Recognize these games", bool(opts.get("enabled", True)))
     if not on:
         save_section(config_path, "game_presets", {"enabled": False})
         return
@@ -728,37 +822,41 @@ def step_pages(config_path: pathlib.Path):
 
 def step_display(config_path: pathlib.Path):
     heading("Screen sleep and night mode")
-    from .pages import PC_SLEEP_MODES, pc_sleep_mode
+    from .pages import NIGHT_STYLES, PC_SLEEP_MODES, normalize_sleep_mode, night_schedule, night_style, pc_sleep_mode
 
     print("When Windows turns your monitor off, the board can go dark too, show a dim\n"
           "clock, or stay as it is. A touch brings the board back for a minute.")
     doc = tomlkit.parse(config_path.read_text(encoding="utf-8"))
-    current = pc_sleep_mode(doc.unwrap())
+    raw_cfg = doc.unwrap()
+    current = pc_sleep_mode(raw_cfg)
     while True:
-        mode = ask("Board while the PC sleeps: off, clock or none", current).lower()
+        mode = normalize_sleep_mode(ask("Board while the PC sleeps: screen_off, clock or none", current))
         if mode in PC_SLEEP_MODES:
             break
-        print("Type off, clock or none.")
-    from .pages import NIGHT_STYLES, night_schedule, night_style
+        print("Type screen_off, clock or none.")
+
+    cur_idle = screen_off_minutes(raw_cfg)
+    idle_mins = int(ask_number("Turn the screen off after idle minutes, 0 = never", cur_idle, 0, 240))
 
     print("\nNight mode darkens the board on a schedule, PC or not (it keeps the hours itself).")
-    night = night_schedule(doc.unwrap())
+    night = night_schedule(raw_cfg)
     current_night = f"{night[0] // 60:02d}:{night[0] % 60:02d}-{night[1] // 60:02d}:{night[1] % 60:02d}" if night else "off"
     while True:
         hours = ask("Night mode hours, like 23:00-07:00, or off", current_night).strip().lower()
         if hours == "off" or night_schedule({"display": {"night": hours}}):
             break
         print("Type two times like 23:00-07:00, or off.")
-    style = night_style(doc.unwrap())
+    style = night_style(raw_cfg)
     if hours != "off":
         while True:
-            style = ask("At night the board goes dark (off) or shows a clock (clock)", style).lower()
+            style = normalize_sleep_mode(ask("At night: screen_off (dark) or clock", style))
             if style in NIGHT_STYLES:
                 break
-            print("Type off or clock.")
-    if (mode, hours, style) != (current, current_night, night_style(doc.unwrap())) or "display" not in doc:
+            print("Type screen_off or clock.")
+    if (mode, idle_mins, hours, style) != (current, cur_idle, current_night, night_style(raw_cfg)) or "display" not in doc:
         display = doc.get("display") or tomlkit.table()
         display["pc_sleep"] = mode
+        display["screen_off_minutes"] = idle_mins
         display["night"] = "" if hours == "off" else hours
         display["night_style"] = style
         doc["display"] = display
@@ -766,8 +864,8 @@ def step_display(config_path: pathlib.Path):
 
 
 # A sensible first size for each widget when you add it.
-DEFAULT_SIZE = {"clock": "3x1", "claude": "3x1", "events": "2x2", "weather": "2x1", "media": "3x1",
-                "stats": "2x1", "printer": "2x1", "game": "2x1", "net": "2x1",
+DEFAULT_SIZE = {"clock": "3x1", "ai": "3x1", "events": "2x2", "weather": "2x1", "media": "3x1",
+                "stats": "2x1", "printer": "2x1", "game": "2x1", "internet": "2x1",
                 "github": "5x1"}
 
 
@@ -912,7 +1010,6 @@ TOPICS = {
     "wifi":      ("Wi-Fi network and password (rebuilds the firmware)", []),
     "weather":   ("city, time zone and units (rebuilds the firmware)", ["city", "location", "units"]),
     "clock":     ("12- or 24-hour clock (rebuilds the firmware)", ["time"]),
-    "screen":    ("turn the screen off after idle minutes (rebuilds the firmware)", ["timeout"]),
     "hub":       ("the board's address, if deskhub.local doesn't work", ["board", "host"]),
     "calendar":  ("add, list and remove calendars, and how many days ahead", ["calendars", "events"]),
     "printer":   ("add and remove 3D printers (Bambu Lab, Klipper, Prusa, Creality...)", ["printers"]),
@@ -922,15 +1019,17 @@ TOPICS = {
     "shortcuts": ("the buttons on the Shortcuts page", ["shortcut", "tiles", "buttons"]),
     "pages":     ("which pages show, and where the navigation bar goes", ["nav"]),
     "home":      ("the Home grid and the top bar", ["grid"]),
-    "display":   ("screen sleep with the PC, and night mode", ["sleep", "night"]),
+    "display":   ("PC sleep, idle screen timeout and night mode", ["sleep", "night"]),
+    "screen":    ("turn the screen off after idle minutes", ["timeout"]),
     "internet":  ("connection checks, speed test schedule and public IP", ["network", "net"]),
     "github":    ("GitHub token and the contribution chart on Home", ["contributions"]),
-    "claude":    ("live limits, waiting alerts and which agent the AI page shows", ["ai", "codex"]),
+    "ai":        ("which agent the AI page shows, Claude limits/alerts, Codex and Antigravity",
+                  ["claude", "codex", "antigravity"]),
     "alerts":    ("waiting alerts only", []),
     "flash":     ("build the firmware and install it on the board", []),
     "startup":   ("start the companion with Windows", []),
 }
-FIRMWARE_TOPICS = {"wifi", "weather", "clock", "screen"}
+FIRMWARE_TOPICS = {"wifi", "weather", "clock"}
 
 
 def topic_name(word: str) -> str | None:
@@ -950,7 +1049,7 @@ def topics_help() -> str:
     return "\n".join(lines)
 
 
-def run_topic(topic: str, config_path: pathlib.Path, firmware: pathlib.Path):
+def run_topic(topic: str, config_path: pathlib.Path, firmware: pathlib.Path, raw_word: str = ""):
     sdk = firmware / "sdkconfig"
     if topic in FIRMWARE_TOPICS:
         cfg = sdk.read_text(encoding="utf-8") if sdk.is_file() else ""
@@ -959,8 +1058,6 @@ def run_topic(topic: str, config_path: pathlib.Path, firmware: pathlib.Path):
             new = step_wifi(cfg)
         elif topic == "clock":
             new = step_clock(cfg)
-        elif topic == "screen":
-            new = step_screen(cfg)
         else:
             new, country = step_location(cfg)
             new = step_units(new, country)
@@ -972,6 +1069,7 @@ def run_topic(topic: str, config_path: pathlib.Path, firmware: pathlib.Path):
         print(f"\nSaved to {sdk}. The board picks this up once it has new firmware.")
         step_flash(firmware, config_path, board_token)
         return
+    word = raw_word.lower() if raw_word else topic
     steps = {
         "calendar": lambda: step_calendars(config_path, ask_first=False),
         "printer": lambda: step_printers(config_path, ask_first=False),
@@ -983,9 +1081,10 @@ def run_topic(topic: str, config_path: pathlib.Path, firmware: pathlib.Path):
         "pages": lambda: step_pages(config_path),
         "home": lambda: step_home(config_path),
         "display": lambda: step_display(config_path),
+        "screen": lambda: step_screen(config_path),
         "internet": lambda: step_internet(config_path),
         "github": lambda: step_github(config_path),
-        "claude": lambda: (step_live_limits(config_path), step_alerts(config_path), step_agent(config_path)),
+        "ai": lambda: step_ai(config_path, focus=word if word in ("claude", "codex", "antigravity") else None),
         "alerts": lambda: step_alerts(config_path),
         "flash": lambda: step_flash(firmware, config_path),
         "startup": lambda: step_startup(config_path),
@@ -1021,7 +1120,7 @@ def main():
         pathlib.Path(__file__).resolve().parents[2] / "firmware"
     if topic:
         print("Press Enter to keep the value shown in brackets.")
-        run_topic(topic, config_path, firmware)
+        run_topic(topic, config_path, firmware, raw_word=args.topic)
         return
     sdk = firmware / "sdkconfig"
     cfg = sdk.read_text(encoding="utf-8") if sdk.is_file() else ""
@@ -1046,9 +1145,7 @@ def main():
     step_display(config_path)
     step_internet(config_path)
     step_github(config_path)
-    step_live_limits(config_path)
-    step_alerts(config_path)
-    step_agent(config_path)
+    step_ai(config_path)
 
     step_flash(firmware, config_path, board_token)
     step_startup(config_path)

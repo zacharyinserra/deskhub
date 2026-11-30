@@ -697,9 +697,9 @@ threading.Timer(1.0, Fake.tapped.set).start()  # a new token: the touchscreen as
 store.clear()
 run(ADD, ["127.0.0.1", "", ""])  # host, then accept the suggested name and model
 cfg = tomllib.loads(tmp.read_text())
-check(cfg["printers"] == [{"name": "Snapmaker J1", "type": "snapmaker-sacp", "host": "127.0.0.1"}],
+check(cfg["printers"] == [{"name": "Snapmaker J1", "type": "snapmaker_sacp", "host": "127.0.0.1"}],
       f"saved: {cfg.get('printers')}")
-saved = store.get((poll.SERVICE, "snapmaker-sacp:127.0.0.1:8888"))
+saved = store.get((poll.SERVICE, "snapmaker_sacp:127.0.0.1:8888"))
 check(saved and saved == Fake.tokens[-1][2], f"token stored: {store}")
 check("Snapmaker 127.0.0.1:8888" in printers_cli.describe(cfg["printers"][0]), "describe")
 run(printers_cli.cmd_remove, ["1", "y"])
@@ -721,7 +721,7 @@ Fake.approve = "off"
 store.clear()
 run(ADD, ["127.0.0.1", "y", "", ""])
 cfg = tomllib.loads(tmp.read_text())
-check(len(cfg["printers"]) == 1 and store.get((poll.SERVICE, "snapmaker-sacp:127.0.0.1:8888")) == Fake.tokens[-1][2],
+check(len(cfg["printers"]) == 1 and store.get((poll.SERVICE, "snapmaker_sacp:127.0.0.1:8888")) == Fake.tokens[-1][2],
       f"saved anyway with a token: {cfg.get('printers')}, {store}")
 
 Fake.stop_flag.set()

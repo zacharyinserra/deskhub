@@ -157,6 +157,8 @@ class PollingWorker(threading.Thread):
 
     def run(self):
         self.secret = self.get_secret(SERVICE, secret_key(self.type, self.host, self.port))
+        if self.secret is None and self.type == "snapmaker_sacp":
+            self.secret = self.get_secret(SERVICE, secret_key("snapmaker-sacp", self.host, self.port))
         conn = None
         try:
             while not self.stop_event.is_set():
