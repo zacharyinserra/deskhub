@@ -35,7 +35,7 @@ SERVICES = {
     "hub_host": ("hub", "host", "deskhub.local"),
     "calendar_days": ("calendar", "days", 7),
     "agent": ("ai", "agent", "auto"),
-    "live_limits": ("claude", "live_limits", False),
+    "live_limits": ("claude", "live_limits", True),
     "alerts": ("claude", "alerts", True),
     "idle_alert_seconds": ("claude", "idle_alert_seconds", 30),
     "codex_home": ("codex", "home", ""),

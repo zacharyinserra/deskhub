@@ -240,7 +240,7 @@ class Companion:
 
     def _init_ai(self, cfg: dict):
         live = None
-        if cfg.get("claude", {}).get("live_limits"):
+        if cfg.get("claude", {}).get("live_limits", True):
             from .claude_live import LiveLimits
             live = LiveLimits()
             log.info("live Claude limits enabled")
@@ -436,7 +436,7 @@ class Companion:
         if "services" in changed:
             if (cfg.get("ai") != old.get("ai") or cfg.get("codex") != old.get("codex")
                     or cfg.get("antigravity") != old.get("antigravity")
-                    or (cfg.get("claude") or {}).get("live_limits") != (old.get("claude") or {}).get("live_limits")):
+                    or (cfg.get("claude") or {}).get("live_limits", True) != (old.get("claude") or {}).get("live_limits", True)):
                 self._init_ai(cfg)
                 self.claude_msg = await asyncio.to_thread(self.ai_snapshot)
                 await self.send(self.claude_msg)

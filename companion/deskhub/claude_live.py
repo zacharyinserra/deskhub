@@ -1,6 +1,6 @@
-"""Opt-in: current Claude plan limits straight from Anthropic.
+"""Current Claude plan limits straight from Anthropic.
 
-Off unless `[claude] live_limits = true` in config.toml. When on, the companion
+On unless `[claude] live_limits = false` in config.toml. When on, the companion
 reads the access token that Claude Code saved in ~/.claude/.credentials.json and
 asks https://api.anthropic.com/api/oauth/usage for the 5-hour and weekly
 percentages, the same lookup Claude's own apps use to draw their usage bars.

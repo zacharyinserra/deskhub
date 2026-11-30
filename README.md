@@ -636,18 +636,18 @@ The AI page has two parts:
 
   This backs up `~/.claude/settings.json` to `~/.deskhub/`, then points the status line at a small bridge script. The bridge saves the numbers for the companion, then runs whatever status line you had before, so your status line looks the same. `uv run python install_claude.py statusline --remove` puts your old setting back.
 
-  Claude Code only reports limits to the status line of an interactive **terminal** session (`claude` in a terminal). The Claude desktop app and the IDE extensions use them without reporting them, so the percentages stay at the last terminal reading. Once a reading is more than 10 minutes old, the board shows "as of" with its time, on Home and the AI page, in place of the reset countdown. If you mostly use the desktop app, turn on live limits (below). Running `claude` in a terminal and sending one message refreshes them.
+  Claude Code only reports limits to the status line of an interactive **terminal** session (`claude` in a terminal). The Claude desktop app and the IDE extensions use them without reporting them, so the percentages stay at the last terminal reading. Once a reading is more than 10 minutes old, the board shows "as of" with its time, on Home and the AI page, in place of the reset countdown. Live limits (below, on by default) keep them fresh whichever app you use.
 
   Restart any Claude Code session that was already open, because only sessions started after the install report limits.
 
-  **Live limits (optional).** To keep the percentages fresh no matter which Claude app you use, set this in `config.toml`. Setup asks about it too.
+  **Live limits (on by default).** These keep the percentages fresh no matter which Claude app you use. To turn them off and rely on the status line only, set this in `config.toml`. Setup asks about it too.
 
   ```toml
   [claude]
-  live_limits = true
+  live_limits = false
   ```
 
-  The companion then asks Anthropic for your current limits every minute while you're using Claude Code, and every 5 minutes otherwise. It uses the sign-in that the `claude` CLI saved in `~/.claude/.credentials.json`. It sends no messages to Claude, so it uses no tokens or API credits. The sign-in token stays in memory: it isn't logged and isn't sent to the board. The Claude desktop app and IDE extensions don't renew that sign-in, so when it expires (every few hours) the companion runs `claude plugin list`, which has Claude Code renew it the way it does on its own use. That sends no message, and the companion never touches the token itself. If renewing fails, live limits pause until the next time you use `claude`.
+  With live limits on, the companion asks Anthropic for your current limits every minute while you're using Claude Code, and every 5 minutes otherwise. It uses the sign-in that the `claude` CLI saved in `~/.claude/.credentials.json`. It sends no messages to Claude, so it uses no tokens or API credits. The sign-in token stays in memory: it isn't logged and isn't sent to the board. The Claude desktop app and IDE extensions don't renew that sign-in, so when it expires (every few hours) the companion runs `claude plugin list`, which has Claude Code renew it the way it does on its own use. That sends no message, and the companion never touches the token itself. If renewing fails, live limits pause until the next time you use `claude`.
 
   The endpoint is undocumented, so Anthropic could change it. If that happens, the board falls back to status-line readings, which update after a session's first reply. When a 5-hour window expires, the board shows 0% and "Starts with next prompt" until your next prompt opens a new one.
 - **Token totals**: tokens today, in the last hour, over the last 7 days and per model. The companion reads them from Claude Code's local session files in `~/.claude/projects/`, using only token counts, model names and timestamps. Claude Code says that file format can change between releases, so this part may need an update after a Claude Code update.

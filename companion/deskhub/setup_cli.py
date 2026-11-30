@@ -269,13 +269,14 @@ def step_token(cfg: str, config_path: pathlib.Path) -> str:
 
 def step_live_limits(config_path: pathlib.Path):
     heading("Claude Code limits")
-    print("By default the 5-hour and weekly limits update only while you use `claude` in a\n"
-          "terminal. With live limits on, the companion asks Anthropic for them every minute\n"
-          "using the sign-in Claude Code saved on this PC. It sends no messages, so it uses no\n"
-          "tokens or credits, but the endpoint is undocumented and may stop working.")
+    print("With live limits (the default), the companion asks Anthropic for your 5-hour and\n"
+          "weekly limits every minute using the sign-in Claude Code saved on this PC. It sends\n"
+          "no messages, so it uses no tokens or credits, but the endpoint is undocumented and\n"
+          "may stop working. Without them, the limits update only while you use `claude` in a\n"
+          "terminal.")
     doc = tomlkit.parse(config_path.read_text(encoding="utf-8"))
     claude = doc.get("claude") or tomlkit.table()
-    on = yes("Turn on live limits", bool(claude.get("live_limits", False)))
+    on = yes("Use live limits", bool(claude.get("live_limits", True)))
     if claude.get("live_limits") != on:
         claude["live_limits"] = on
         doc["claude"] = claude

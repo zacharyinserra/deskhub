@@ -128,10 +128,11 @@ show_ip = false
 agent = "auto"
 
 [claude]
-# Opt-in: fetch your current 5-hour and weekly limits from Anthropic every minute,
-# using the sign-in Claude Code saved on this PC. Uses no tokens or API credits.
-# The endpoint is undocumented and may change. See README > Claude Code usage.
-live_limits = false
+# Fetch your current 5-hour and weekly limits from Anthropic every minute, using
+# the sign-in Claude Code saved on this PC. Uses no tokens or API credits. The
+# endpoint is undocumented and may change; set false to rely on the status line
+# only. See README > Claude Code usage.
+live_limits = true
 # Full-screen alert on the board when a Claude Code session needs a permission or is
 # waiting for your reply. Needs the hooks: `uv run python install_claude.py hooks`.
 alerts = true
