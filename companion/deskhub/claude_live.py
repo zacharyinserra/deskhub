@@ -8,8 +8,10 @@ percentages, the same lookup Claude's own apps use to draw their usage bars.
 - No messages are sent to Claude, so this uses no tokens and no API credits.
 - The token stays in memory. It is never logged, saved elsewhere, or sent to the hub.
 - The token is never refreshed here (refreshing it ourselves could sign Claude Code
-  out). When it expires, the companion runs `claude auth status`, which has Claude
+  out). When it expires, the companion runs `claude plugin list`, which has Claude
   Code renew its own sign-in without sending a message; at most every 10 minutes.
+  (`claude auth status` used to do this, but since Claude Code 2.1.3xx it only
+  renews when run from the desktop app.)
   The Claude desktop app and IDE extensions don't renew this file, so without that
   live limits would stop after a few hours of not using `claude` in a terminal.
 - The endpoint is undocumented and may change; failures fall back quietly to the
@@ -32,6 +34,7 @@ log = logging.getLogger(__name__)
 URL = "https://api.anthropic.com/api/oauth/usage"
 CREDENTIALS = pathlib.Path.home() / ".claude" / ".credentials.json"
 RENEW_EVERY = 600   # seconds between attempts to have Claude Code renew its sign-in
+RENEW_ARGS = ["plugin", "list"]   # a quick command that renews an expired sign-in as it starts
 
 
 def find_claude() -> str | None:
@@ -49,8 +52,8 @@ def find_claude() -> str | None:
 def plain_env(env=None) -> dict:
     """The environment without a parent Claude Code session's variables. When the
     companion was started from inside Claude Code (a terminal or desktop session),
-    it inherits CLAUDECODE, CLAUDE_CODE_* and ANTHROPIC_*; with those, the child
-    `claude` defers its sign-in to that host and exits 0 without renewing."""
+    it inherits CLAUDECODE, CLAUDE_CODE_* and ANTHROPIC_*, which change how the
+    child `claude` behaves; renewing should work the same however it was started."""
     env = dict(os.environ if env is None else env)
     for k in list(env):
         u = k.upper()
@@ -60,21 +63,21 @@ def plain_env(env=None) -> dict:
 
 
 def renew_signin(claude: str | None) -> bool:
-    """Ask Claude Code to renew its sign-in. `claude auth status` refreshes an
+    """Ask Claude Code to renew its sign-in. `claude plugin list` refreshes an
     expired token and writes it back to the credentials file itself; it sends no
-    message to Claude. Its output (which names the account) is discarded."""
+    message to Claude and takes under a second. Its output is discarded."""
     if not claude:
         log.warning("live Claude limits: can't renew the sign-in, `claude` not found on PATH")
         return False
     try:
-        r = subprocess.run([claude, "auth", "status"], capture_output=True, timeout=60,
+        r = subprocess.run([claude, *RENEW_ARGS], capture_output=True, timeout=60,
                            stdin=subprocess.DEVNULL, env=plain_env(),
                            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0) if sys.platform == "win32" else 0)
     except (OSError, subprocess.SubprocessError) as e:
-        log.warning("live Claude limits: `%s auth status` failed (%s)", claude, type(e).__name__)
+        log.warning("live Claude limits: `%s plugin list` failed (%s)", claude, type(e).__name__)
         return False
     if r.returncode != 0:
-        log.warning("live Claude limits: `%s auth status` exited %d", claude, r.returncode)
+        log.warning("live Claude limits: `%s plugin list` exited %d", claude, r.returncode)
     return r.returncode == 0
 
 
@@ -135,7 +138,7 @@ class LiveLimits:
             if not renewed and self._try_renew():
                 return self._token(renewed=True)
             if renewed:
-                self._note("norenew", "`claude auth status` ran but the sign-in is still expired; "
+                self._note("norenew", "`claude plugin list` ran but the sign-in is still expired; "
                            "paused until Claude Code renews it (use `claude` once)")
                 return None
             self._note("expired", "sign-in expired; paused until Claude Code renews it (use `claude` once)")
