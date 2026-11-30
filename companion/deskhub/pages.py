@@ -124,7 +124,7 @@ def screen_off_minutes(cfg: dict) -> int:
         return 0
     try:
         mins = int(raw)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return 0
     return max(0, min(mins, 240))
 
@@ -142,12 +142,16 @@ def layout_message(cfg: dict) -> dict:
     pages = [_WIRE_PAGE.get(p, p) for p in enabled_pages(cfg)]
     sleep = pc_sleep_mode(cfg)
     nstyle = night_style(cfg)
-    return {"type": "layout", "pages": pages, "ordered": True, "nav": nav_position(cfg),
-            "pc_sleep": _WIRE_SLEEP.get(sleep, sleep),
-            "screen_off_min": screen_off_minutes(cfg),
-            # Always sent, so removing the schedule turns night mode off on the board.
-            "night_start": night[0] if night else -1, "night_end": night[1] if night else -1,
-            "night_style": _WIRE_SLEEP.get(nstyle, nstyle)}
+    msg = {"type": "layout", "pages": pages, "ordered": True, "nav": nav_position(cfg),
+           "pc_sleep": _WIRE_SLEEP.get(sleep, sleep),
+           # Always sent, so removing the schedule turns night mode off on the board.
+           "night_start": night[0] if night else -1, "night_end": night[1] if night else -1,
+           "night_style": _WIRE_SLEEP.get(nstyle, nstyle)}
+    # Only when set: the board saves it, so sending a default 0 for configs written
+    # before this key existed would wipe the timeout the firmware was built with.
+    if "screen_off_minutes" in (cfg.get("display") or {}):
+        msg["screen_off_min"] = screen_off_minutes(cfg)
+    return msg
 
 
 # Home screen widgets, placed in two columns top to bottom. "events" stretches to

@@ -373,10 +373,12 @@ static void refresh_limits(void)
         ui_fmt_countdown(buf, sizeof(buf), c->reset_7d);
         lv_label_set_text(s_7d.reset, buf);
     } else if (c->valid && strcmp(c->provider, "antigravity") == 0) {
+        // agy can answer with only 5-hour pools; then it works and just has no weekly figure.
+        bool agy_ok = c->has_5h || c->pool_5h_count > 0;
         show_bar(&s_7d, false);
         lv_label_set_text(s_7d.big, "--");
-        lv_label_set_text(s_7d.reset, "Quota needs agy CLI");
-        lv_label_set_text(s_7d.sub, "Install & sign in under Settings");
+        lv_label_set_text(s_7d.reset, agy_ok ? "No weekly quota reported" : "Quota needs agy CLI");
+        lv_label_set_text(s_7d.sub, agy_ok ? "" : "Install & sign in under Settings");
     } else {
         show_bar(&s_7d, false);
         lv_label_set_text(s_7d.big, "--");

@@ -114,6 +114,12 @@ check(tomllib.loads(conf.read_text())["pages"].get("nav") == "bottom", "nav bar 
 check(layout_message(tomllib.loads(conf.read_text()))["nav"] == "bottom", "nav sent to the board")
 check(tomllib.loads(conf.read_text())["display"]["pc_sleep"] == "clock", "PC sleep mode saved")
 check(layout_message(tomllib.loads(conf.read_text()))["pc_sleep"] == "clock", "PC sleep mode sent to the board")
+check("screen_off_min" not in layout_message({}),
+      "screen timeout not sent when unset (keeps the board's own value)")
+check(layout_message({"display": {"screen_off_minutes": 0}})["screen_off_min"] == 0
+      and layout_message({"display": {"screen_off_minutes": 15}})["screen_off_min"] == 15
+      and layout_message({"display": {"screen_off_minutes": float("inf")}})["screen_off_min"] == 0,
+      "screen timeout sent when set; inf doesn't crash")
 check(layout_message({})["pc_sleep"] == "off"
       and layout_message({"display": {"pc_sleep": "screen_off"}})["pc_sleep"] == "off"
       and layout_message({"display": {"pc_sleep": "off"}})["pc_sleep"] == "off"

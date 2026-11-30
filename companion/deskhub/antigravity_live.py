@@ -244,7 +244,32 @@ def read_status_file(path: pathlib.Path = STATUS_FILE) -> dict:
         data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return {}
+    if not isinstance(data, dict):
+        return {}
+    if any(k in data for k in ("five_hour", "seven_day", "pools_5h", "pools_7d")):
+        # Already parsed (what the settings-page check saves): drop windows that have reset.
+        return _unexpired(data)
     return parse_usage_json(data)
+
+
+def _unexpired(limits: dict, now: float | None = None) -> dict:
+    now = time.time() if now is None else now
+
+    def live(p) -> bool:
+        return isinstance(p, dict) and isinstance(p.get("reset"), (int, float)) and p["reset"] > now
+
+    out: dict = {"remaining": True, "updated": limits.get("updated", 0)}
+    for slot, key in (("five_hour", "pools_5h"), ("seven_day", "pools_7d")):
+        pools = [p for p in limits.get(key) or [] if live(p)]
+        if pools:
+            tight = min(pools, key=lambda p: p.get("pct", 100))
+            out[slot] = {"pct": tight.get("pct", 100), "reset": tight["reset"]}
+            out[key] = pools
+        elif live(limits.get(slot)):
+            out[slot] = limits[slot]
+    if "five_hour" not in out and "seven_day" not in out:
+        return {}
+    return out
 
 
 class AntigravityLive:

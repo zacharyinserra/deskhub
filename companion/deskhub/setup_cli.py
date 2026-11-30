@@ -857,7 +857,8 @@ def step_display(config_path: pathlib.Path):
     if (mode, idle_mins, hours, style) != (current, cur_idle, current_night, night_style(raw_cfg)) or "display" not in doc:
         display = doc.get("display") or tomlkit.table()
         display["pc_sleep"] = mode
-        display["screen_off_minutes"] = idle_mins
+        if idle_mins != cur_idle or "screen_off_minutes" in display:
+            display["screen_off_minutes"] = idle_mins
         display["night"] = "" if hours == "off" else hours
         display["night_style"] = style
         doc["display"] = display

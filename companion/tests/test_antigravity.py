@@ -8,6 +8,7 @@ import os
 import pathlib
 import shutil
 import tempfile
+import time
 import tomllib
 
 problems = []
@@ -22,7 +23,7 @@ root = pathlib.Path(tempfile.mkdtemp())
 os.environ["ANTIGRAVITY_HOME"] = str(root)
 
 from deskhub.__main__ import pick_ai
-from deskhub.antigravity_live import AntigravityLive, parse_usage_json, plain_env
+from deskhub.antigravity_live import AntigravityLive, parse_usage_json, plain_env, read_status_file
 from deskhub.antigravity_usage import AntigravityUsage, _model_name, antigravity_installed, antigravity_roots
 from deskhub.configurator import actions, model
 
@@ -143,6 +144,23 @@ check("services" in changed and parsed["ai"]["agent"] == "antigravity" and parse
       f"saved config: {parsed}")
 res = actions.antigravity_check(root / "config.toml", {"home": str(root)})
 check(res["antigravity"]["transcripts"] == 3 and len(res["antigravity"]["surfaces"]) == 3, f"probe: {res}")
+
+# 4. Status file written by the settings-page check reads back (it holds parsed limits).
+_now = time.time()
+saved = {"remaining": True, "updated": int(_now),
+         "five_hour": {"pct": 40, "reset": _now + 3600},
+         "seven_day": {"pct": 80, "reset": _now - 10},
+         "pools_5h": [{"name": "Gemini", "pct": 40, "reset": _now + 3600},
+                      {"name": "Claude/GPT", "pct": 90, "reset": _now - 10}],
+         "pools_7d": [{"name": "Gemini", "pct": 80, "reset": _now - 10}]}
+sf = root / "antigravity_status.json"
+sf.write_text(json.dumps(saved), encoding="utf-8")
+back = read_status_file(sf)
+check(back.get("five_hour", {}).get("pct") == 40 and [p["name"] for p in back.get("pools_5h", [])] == ["Gemini"],
+      f"status file round-trip keeps live 5h pools: {back}")
+check("seven_day" not in back and "pools_7d" not in back, f"expired 7d dropped: {back}")
+sf.write_text(json.dumps({**saved, "five_hour": {"pct": 1, "reset": _now - 1}, "pools_5h": []}), encoding="utf-8")
+check(read_status_file(sf) == {}, "all-expired status file reads as empty")
 
 shutil.rmtree(root)
 print("\nPROBLEMS:" if problems else "\nOK", problems if problems else "")
