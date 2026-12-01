@@ -17,8 +17,10 @@ import logging
 import os
 import pathlib
 import shutil
+import signal
 import subprocess
 import sys
+import threading
 import time
 
 log = logging.getLogger(__name__)
@@ -201,16 +203,48 @@ def parse_usage_json(data: dict, updated: float | None = None) -> dict:
     return out
 
 
+def _kill_tree(proc: subprocess.Popen):
+    """Kill proc and its children. `agy` may be a .cmd or node shim, and killing only the
+    direct child would leave a grandchild holding the output pipes open."""
+    try:
+        if sys.platform == "win32":
+            subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)],
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10,
+                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        else:
+            os.killpg(proc.pid, signal.SIGKILL)
+    except (OSError, subprocess.SubprocessError):
+        pass
+    try:
+        proc.kill()
+    except OSError:
+        pass
+
+
+def _run_killable(args: list[str], timeout: float) -> subprocess.CompletedProcess:
+    win = sys.platform == "win32"
+    proc = subprocess.Popen(
+        args, stdout=subprocess.PIPE, stderr=subprocess.PIPE, stdin=subprocess.DEVNULL,
+        text=True, encoding="utf-8", errors="replace", env=plain_env(),
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0) if win else 0,
+        start_new_session=not win)
+    try:
+        out, err = proc.communicate(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        _kill_tree(proc)
+        try:
+            proc.communicate(timeout=5)
+        except subprocess.TimeoutExpired:
+            pass  # pipes still held somewhere; give up on them rather than hang
+        raise
+    return subprocess.CompletedProcess(args, proc.returncode, out, err)
+
+
 def fetch_agy_usage(agy_bin: str, timeout: float = 20.0) -> tuple[dict, str]:
     """Run `agy --print /usage --output-format json` once.
     Returns (parsed_limits, error_message)."""
     try:
-        r = subprocess.run(
-            [agy_bin, "--print", "/usage", "--output-format", "json"],
-            capture_output=True, text=True, encoding="utf-8", errors="replace",
-            stdin=subprocess.DEVNULL, timeout=timeout, env=plain_env(),
-            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0) if sys.platform == "win32" else 0,
-        )
+        r = _run_killable([agy_bin, "--print", "/usage", "--output-format", "json"], timeout)
     except subprocess.TimeoutExpired:
         return {}, "`agy` timed out fetching quota"
     except (OSError, subprocess.SubprocessError) as e:
@@ -273,15 +307,22 @@ def _unexpired(limits: dict, now: float | None = None) -> dict:
 
 
 class AntigravityLive:
-    """Polls `agy --print /usage --output-format json` every 60s when active, 300s idle."""
+    """Polls `agy --print /usage --output-format json` every 60s when active, 300s idle.
 
-    def __init__(self, agy_path: str = "", runner=None, status_file: pathlib.Path = STATUS_FILE):
+    The call can take seconds, so by default it runs on its own thread and get() returns
+    the latest result straight away; the Claude and Codex updates never wait on `agy`."""
+
+    def __init__(self, agy_path: str = "", runner=None, status_file: pathlib.Path = STATUS_FILE,
+                 background: bool = True):
         self.agy_path = agy_path
         self.status_file = status_file
         self._runner = runner  # optional (agy_bin) -> (limits, err) for tests
+        self._background = background
         self._next = 0.0
         self._last: dict = {}
         self._state = ""
+        self._lock = threading.Lock()
+        self._worker: threading.Thread | None = None
 
     def _note(self, state: str, msg: str):
         if state != self._state:
@@ -298,22 +339,38 @@ class AntigravityLive:
             for k in ("five_hour", "seven_day")
         )
 
+    def _fetch(self):
+        agy = find_agy(self.agy_path)
+        if not agy:
+            self._note("no_agy", "`agy` CLI not found; install `agy` for live remaining quota")
+            return
+        try:
+            limits, err = (self._runner(agy) if self._runner else fetch_agy_usage(agy))
+        except Exception as e:  # noqa: BLE001 - a bad reply must not kill the poller
+            limits, err = {}, f"`agy` quota check failed: {e}"
+        with self._lock:
+            if limits:
+                self._last = limits
+                self._note("ok", "")
+            else:
+                self._note("err", err)
+
     def get(self, active: bool) -> dict:
         file_limits = read_status_file(self.status_file)
         now = time.time()
-        if now >= self._next:
-            self._next = now + (60 if active else 300)
-            agy = find_agy(self.agy_path)
-            if not agy:
-                self._note("no_agy", "`agy` CLI not found; install `agy` for live remaining quota")
+        with self._lock:
+            busy = self._worker is not None and self._worker.is_alive()
+            due = now >= self._next and not busy
+            if due:
+                self._next = now + (60 if active else 300)
+        if due:
+            if self._background:
+                self._worker = threading.Thread(target=self._fetch, name="agy-usage", daemon=True)
+                self._worker.start()
             else:
-                limits, err = (self._runner(agy) if self._runner else fetch_agy_usage(agy))
-                if limits:
-                    self._last = limits
-                    self._note("ok", "")
-                else:
-                    self._note("err", err)
-        best = self._last if self._fresh() else {}
+                self._fetch()
+        with self._lock:
+            best = self._last if self._fresh() else {}
         if file_limits and file_limits.get("updated", 0) >= best.get("updated", 0):
             return file_limits
         return best

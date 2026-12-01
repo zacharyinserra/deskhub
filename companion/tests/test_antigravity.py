@@ -113,7 +113,8 @@ f_app.write_text("\n".join([
 
 fake_bin = root / "fake_agy.exe"
 fake_bin.write_text("stub", encoding="utf-8")
-live = AntigravityLive(agy_path=str(fake_bin), runner=lambda _: (lim, ""), status_file=root / "no_status.json")
+live = AntigravityLive(agy_path=str(fake_bin), runner=lambda _: (lim, ""), status_file=root / "no_status.json",
+                      background=False)
 usage = AntigravityUsage(live=live, status_file=root / "no_status.json")
 s = usage.snapshot()
 check(s["last_hour"] == 3000 + 700 + 500, f"all 3 surfaces summed: {s['last_hour']}")
@@ -124,6 +125,58 @@ check(len(s["limits"]["pools_5h"]) == 2 and len(s["limits"]["pools_7d"]) == 2, f
 # In-place RUNNING -> DONE update picked up cleanly.
 f_app.write_text(f_app.read_text(encoding="utf-8").replace('"status": "RUNNING"', '"status": "DONE"'), encoding="utf-8")
 check(usage.snapshot()["last_hour"] == 3000 + 700 + 500 + 1000, "in-place RUNNING->DONE")
+
+# Appended lines are read incrementally; odd lines never crash the snapshot.
+base_hour = 3000 + 700 + 500 + 1000
+with f_app.open("a", encoding="utf-8") as f:
+    f.write(resp(4, now - dt.timedelta(minutes=5), "gemini-4-neon-medium", 100, 10) + "\n")
+    f.write('["PLANNER_RESPONSE"]\n')  # valid JSON, not an object
+    f.write(json.dumps({"step_index": 5, "source": "MODEL", "type": "PLANNER_RESPONSE", "status": "DONE",
+                        "created_at": iso(now), "model": "x", "input_tokens": 5,
+                        "output_tokens": "lots"}) + "\n")  # bad token field: skipped
+    naive = (now - dt.timedelta(minutes=4)).replace(tzinfo=None).isoformat()
+    f.write(json.dumps({"step_index": 6, "source": "MODEL", "type": "PLANNER_RESPONSE", "status": "DONE",
+                        "created_at": naive, "model": "gemini-4-neon-medium", "input_tokens": 40,
+                        "output_tokens": 2}) + "\n")  # no timezone: read as UTC
+    f.write(resp(7, now, "gemini-4-neon-medium", 9999, 1)[:-5])  # half-written, no newline yet
+s2 = usage.snapshot()
+check(s2["last_hour"] == base_hour + 110 + 42, f"appended lines counted, bad ones skipped: {s2['last_hour']}")
+with f_app.open("a", encoding="utf-8") as f:
+    f.write(resp(7, now, "gemini-4-neon-medium", 9999, 1)[-5:] + "\n")  # rest of the line
+check(usage.snapshot()["last_hour"] == base_hour + 110 + 42 + 10000, "half-written line picked up when finished")
+
+# A rewrite earlier in the file that makes it longer is noticed and the file re-read.
+txt = f_app.read_text(encoding="utf-8").replace('"input_tokens": 2000', '"input_tokens": 20000', 1)
+f_app.write_text(txt, encoding="utf-8")
+usage.snapshot()
+check(any(e[2] == 20000 + 300 + 700 for t in usage._files.values() for e in t.entries()),
+      "in-place rewrite before the read offset re-parses the file")
+
+# The live fetch runs on its own thread: get() doesn't wait for a slow `agy`.
+import threading  # noqa: E402
+gate = threading.Event()
+slow = AntigravityLive(agy_path=str(fake_bin), runner=lambda _: (gate.wait(5), (lim, ""))[1],
+                       status_file=root / "no_status.json")
+t0 = time.monotonic()
+first = slow.get(active=True)
+check(first == {} and time.monotonic() - t0 < 1, "get() returns at once while agy runs")
+gate.set()
+slow._worker.join(5)
+check(slow.get(active=True).get("pools_5h") == lim["pools_5h"], "background result used on the next get()")
+
+# A timed-out agy is killed with its children, so a grandchild holding the pipes can't hang us.
+import subprocess  # noqa: E402
+import sys  # noqa: E402
+from deskhub.antigravity_live import _run_killable  # noqa: E402
+spawner = ("import subprocess, sys, time; "
+           "subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(30)']); time.sleep(30)")
+t0 = time.monotonic()
+try:
+    _run_killable([sys.executable, "-c", spawner], timeout=1)
+    check(False, "timeout not raised")
+except subprocess.TimeoutExpired:
+    pass
+check(time.monotonic() - t0 < 15, f"timed-out agy tree killed promptly ({time.monotonic() - t0:.1f}s)")
 
 # 3. Provider pick & configurator model.
 claude = {"type": "claude", "last_active": 100, "limits": {}}
