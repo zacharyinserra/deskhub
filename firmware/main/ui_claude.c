@@ -144,23 +144,15 @@ static void place_limit(limit_card_t *c)
     int sub_y = c->inner_h - sub_h;
     int reset_y = has_sub ? sub_y - reset_h : c->inner_h - reset_h;
     if (c->pool_count > 0) {
+        // Rows spread evenly from under the caption to the bottom, equal gaps around each.
         const int row_h = 24;   // label + 6px bar
-        int span = reset_y - cap_h;
-        if (c->pool_count == 1) {
-            int y = cap_h + (span - row_h) / 2;
-            lv_obj_set_pos(c->pool_name[0], 0, y + 1);
-            lv_obj_set_y(c->pool_pct[0], y);
-            lv_obj_set_pos(c->pool_bar[0], 0, y + 18);
-        } else {
-            int pitch = UI_COMPACT ? 30 : 34;
-            int y0 = cap_h + (span - (pitch + row_h)) / 2;
-            if (y0 < cap_h + 2) y0 = cap_h + 2;
-            for (int i = 0; i < c->pool_count; i++) {
-                int y = y0 + i * pitch;
-                lv_obj_set_pos(c->pool_name[i], 0, y + 1);
-                lv_obj_set_y(c->pool_pct[i], y);
-                lv_obj_set_pos(c->pool_bar[i], 0, y + 18);
-            }
+        int gap = (reset_y - cap_h - c->pool_count * row_h) / (c->pool_count + 1);
+        if (gap < 2) gap = 2;
+        for (int i = 0; i < c->pool_count; i++) {
+            int y = cap_h + gap + i * (row_h + gap);
+            lv_obj_set_pos(c->pool_name[i], 0, y + 1);
+            lv_obj_set_y(c->pool_pct[i], y);
+            lv_obj_set_pos(c->pool_bar[i], 0, y + 18);
         }
     } else {
         int block = pct_h + 6 + 8;   // percentage, gap, bar
@@ -208,9 +200,24 @@ static void fmt_pool_reset(char *buf, size_t n, time_t reset)
     else snprintf(buf, n, "%ldm", (s + 59) / 60);
 }
 
+static void set_limit(limit_card_t *c, float pct, bool remaining);
+
 static void set_pools(limit_card_t *c, const hub_quota_pool_t *pools, int count)
 {
-    char buf[12], name[32], when[16];
+    char buf[12], name[64], when[40];
+    if (count == 1) {
+        // One thin row would leave the card mostly empty; use the big layout instead.
+        set_limit(c, pools[0].pct, true);
+        char line[64];
+        ui_fmt_countdown(when, sizeof(when), pools[0].reset);
+        if (when[0]) snprintf(line, sizeof(line), "%s · %s", pools[0].name, when);
+        else strlcpy(line, pools[0].name, sizeof(line));
+        // Too wide for the card (e.g. "Claude/GPT · Resets Sun 10:59 PM"): the countdown wins.
+        if (when[0] && lv_text_get_width(line, strlen(line), g_font_16, 0) > lv_obj_get_width(c->reset))
+            strlcpy(line, when, sizeof(line));
+        lv_label_set_text(c->reset, line);
+        return;
+    }
     lv_obj_add_flag(c->bar, LV_OBJ_FLAG_HIDDEN);
     lv_obj_add_flag(c->pct, LV_OBJ_FLAG_HIDDEN);
     lv_obj_add_flag(c->big, LV_OBJ_FLAG_HIDDEN);
@@ -236,6 +243,7 @@ static void set_pools(limit_card_t *c, const hub_quota_pool_t *pools, int count)
             lv_obj_add_flag(c->pool_bar[i], LV_OBJ_FLAG_HIDDEN);
         }
     }
+    lv_label_set_text(c->reset, "");   // each pool row carries its own reset
 }
 
 static void set_limit(limit_card_t *c, float pct, bool remaining)
@@ -346,7 +354,6 @@ static void refresh_limits(void)
     if (c->pool_5h_count > 0) {
         set_pools(&s_5h, c->pools_5h, c->pool_5h_count);
         set_asof(s_5h.sub, c->limits_updated);
-        lv_label_set_text(s_5h.reset, "");   // each pool row carries its own reset
     } else if (!c->has_5h && c->has_7d && strcmp(c->provider, "codex") == 0) {
         // Some Codex plans only have a weekly limit.
         show_bar(&s_5h, false);
@@ -384,7 +391,6 @@ static void refresh_limits(void)
     if (c->pool_7d_count > 0) {
         set_pools(&s_7d, c->pools_7d, c->pool_7d_count);
         set_asof(s_7d.sub, c->limits_updated);
-        lv_label_set_text(s_7d.reset, "");
     } else if (c->has_7d) {
         set_limit(&s_7d, c->pct_7d, c->limits_remaining);
         set_asof(s_7d.sub, c->limits_updated);
