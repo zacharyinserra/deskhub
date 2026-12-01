@@ -178,6 +178,39 @@ except subprocess.TimeoutExpired:
     pass
 check(time.monotonic() - t0 < 15, f"timed-out agy tree killed promptly ({time.monotonic() - t0:.1f}s)")
 
+# Parser edge cases.
+check(plain_env({"ANTIGRAVITY_HOME": "D:/g", "ANTIGRAVITY_CSRF_TOKEN": "x"}) == {"ANTIGRAVITY_HOME": "D:/g"},
+      "plain_env keeps the data-folder override")
+t_now = time.time()
+in2h, in3d = t_now + 2 * 3600, t_now + 3 * 86400
+ms = parse_usage_json({"buckets": [{"id": "gemini", "window": "5h", "remaining_fraction": 0.5,
+                                    "reset_time": in2h * 1000}]}, t_now)
+check(abs(ms["five_hour"]["reset"] - in2h) < 2, f"millisecond reset read as seconds/1000: {ms}")
+check(parse_usage_json({"updated": "soon", "buckets": [{"id": "gemini-5h", "remaining_fraction": 1.0,
+                                                         "reset_time": iso(now + dt.timedelta(hours=1))}]})
+      .get("five_hour", {}).get("pct") == 100.0, "non-numeric 'updated' doesn't crash")
+# Unhinted buckets: the window length decides when given; else a sooner reset counts as
+# 5-hour only when the pool has no 5-hour bucket already.
+by_len = parse_usage_json({"buckets": [{"id": "gemini-a", "remaining_fraction": 0.3, "reset_time": in2h,
+                                        "window_seconds": 7 * 86400}]}, t_now)
+check("seven_day" in by_len and "five_hour" not in by_len, f"window length says weekly: {by_len}")
+two = parse_usage_json({"buckets": [
+    {"id": "gemini-5h", "remaining_fraction": 0.9, "reset_time": in2h},
+    {"id": "gemini-other", "remaining_fraction": 0.4, "reset_time": in2h + 600},
+]}, t_now)
+check(two["five_hour"]["pct"] == 90.0 and two["seven_day"]["pct"] == 40.0,
+      f"weekly bucket in its last hours isn't mixed into 5h: {two}")
+far = parse_usage_json({"buckets": [{"id": "gemini-x", "remaining_fraction": 0.7, "reset_time": in3d}]}, t_now)
+check("seven_day" in far, f"reset days away is weekly: {far}")
+# A bucket with no reset time (window not started) is kept with reset 0 while recent.
+fresh = parse_usage_json({"buckets": [{"id": "gemini-5h", "remaining_fraction": 1.0}]}, t_now)
+check(fresh.get("pools_5h") == [{"name": "Gemini", "pct": 100.0, "reset": 0}], f"no-reset bucket kept: {fresh}")
+nr = AntigravityLive(agy_path=str(fake_bin), runner=lambda _: (fresh, ""), status_file=root / "no_status.json",
+                     background=False)
+check(nr.get(active=True).get("five_hour", {}).get("reset") == 0, "no-reset reading served while recent")
+nr._last = {**fresh, "updated": int(t_now - 3600)}
+check(not nr._fresh(), "no-reset reading dropped once old")
+
 # 3. Provider pick & configurator model.
 claude = {"type": "claude", "last_active": 100, "limits": {}}
 codex = {"type": "codex", "last_active": 200, "limits": {}}

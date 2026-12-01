@@ -173,5 +173,29 @@ n, clk = make([5], http=Http(Clock()), state=tmp / "f.json")
 n.tick()
 check(n.message()["ip"] == "" and not n.http.calls, "ip off by default")
 
+# Adding the internet widget in the settings page starts the stats live.
+import asyncio  # noqa: E402
+
+from deskhub.__main__ import Companion  # noqa: E402
+
+
+async def _reload_starts_net():
+    c = Companion.__new__(Companion)
+    c.cfg, c.net, c.tiles, c.tiles_loop_on = {}, None, [], False
+    started = []
+
+    async def send(_msg):
+        pass
+
+    c.send = send
+    c._start_net = lambda: started.append(1)
+    cfg = {"home": {"grid": [{"widget": "internet", "x": 0, "y": 0, "w": 1, "h": 1}]}, "pages": {"enabled": ["home"]}}
+    notes = await c.reload(cfg, ["home"])
+    return c, started, notes
+
+
+c_, started_, notes_ = asyncio.run(_reload_starts_net())
+check(c_.net is not None and started_ == [1] and not notes_, f"net started on reload: {c_.net}, {started_}, {notes_}")
+
 print("\nPROBLEMS:" if problems else "\nOK", problems if problems else "")
 sys.exit(1 if problems else 0)

@@ -724,6 +724,15 @@ cfg = tomllib.loads(tmp.read_text())
 check(len(cfg["printers"]) == 1 and store.get((poll.SERVICE, "snapmaker_sacp:127.0.0.1:8888")) == Fake.tokens[-1][2],
       f"saved anyway with a token: {cfg.get('printers')}, {store}")
 
+# Removing a printer saved under the legacy type name forgets both token entries.
+tmp.write_text('[hub]\nhost = "x"\n[[printers]]\nname = "Old"\ntype = "snapmaker-sacp"\nhost = "127.0.0.1"\n',
+               encoding="utf-8")
+store.clear()
+store[(poll.SERVICE, "snapmaker_sacp:127.0.0.1:8888")] = "new"
+store[(poll.SERVICE, "snapmaker-sacp:127.0.0.1:8888")] = "old"
+run(printers_cli.cmd_remove, ["1", "y"])
+check(not store, f"both token entries forgotten on remove: {store}")
+
 Fake.stop_flag.set()
 srv.close()
 print("\nPROBLEMS:" if problems else "\nOK", problems if problems else "")

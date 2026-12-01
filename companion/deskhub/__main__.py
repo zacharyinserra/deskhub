@@ -148,10 +148,7 @@ class Companion:
         self.steam = (Steam(custom=custom, use_steam=use_steam, web=web)
                       if use_steam or custom.games else None)
         self.steam_msg = None
-        icfg = cfg.get("internet", {})
-        net_shown = "internet" in enabled_pages(cfg) or any(g["widget"] == "internet" for g in home_grid(cfg))
-        self.net = (NetStats(show_ip=bool(icfg.get("show_ip", False)))
-                    if icfg.get("enabled", True) and net_shown else None)
+        self.net = self._new_net(cfg)
         self.net_msg = None
         self.speedtest_at = -SPEEDTEST_MIN_GAP_S
         self.github = None
@@ -359,6 +356,19 @@ class Companion:
                 log.warning("steam poll failed: %s", e)
             await asyncio.sleep(STEAM_TICK_S)
 
+    @staticmethod
+    def _new_net(cfg: dict):
+        icfg = cfg.get("internet", {})
+        net_shown = "internet" in enabled_pages(cfg) or any(g["widget"] == "internet" for g in home_grid(cfg))
+        return (NetStats(show_ip=bool(icfg.get("show_ip", False)))
+                if icfg.get("enabled", True) and net_shown else None)
+
+    def _start_net(self):
+        asyncio.create_task(self.net_loop())
+        hours = float(self.cfg.get("internet", {}).get("speedtest_hours", 0))
+        if hours > 0:
+            asyncio.create_task(self.speedtest_schedule(hours))
+
     async def net_loop(self):
         while True:
             try:
@@ -424,10 +434,14 @@ class Companion:
             await self.send(layout_message(cfg))
         if "home" in changed or "pages" in changed or net_enabled_changed:
             await self.send(home_message(cfg))
+        if self.net is None and ("pages" in changed or "home" in changed or "services" in changed):
+            self.net = self._new_net(cfg)
+            if self.net:
+                self._start_net()
         if "pages" in changed:
             # Pages whose data comes from loops started at launch.
             added = set(enabled_pages(cfg)) - set(enabled_pages(old))
-            needs = sorted(added & {"printer", "games", "github", "internet"})
+            needs = sorted(added & {"printer", "games", "github"})
             if needs:
                 from .pages import PAGE_LABELS
 
@@ -584,10 +598,7 @@ class Companion:
         if self.github:
             asyncio.create_task(self.github_loop())
         if self.net:
-            asyncio.create_task(self.net_loop())
-            hours = float(self.cfg.get("internet", {}).get("speedtest_hours", 0))
-            if hours > 0:
-                asyncio.create_task(self.speedtest_schedule(hours))
+            self._start_net()
         delay = 2
         while True:
             try:

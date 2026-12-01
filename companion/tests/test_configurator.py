@@ -236,6 +236,23 @@ try:
 finally:
     shutil.rmtree(tmp, ignore_errors=True)
 
+# The Internet page choice survives a Pages save while [internet] is off.
+off_text = '[internet]\nenabled = false\n[pages]\nenabled = ["home", "network", "media"]\n'
+check("internet" not in model.read(tomllib.loads(off_text))["pages"]["enabled"], "internet hidden while off")
+saved, _ = model.apply(off_text, {"pages": {"enabled": ["home", "media", "github"], "nav": "left"}})
+check(tomllib.loads(saved)["pages"]["enabled"] == ["home", "internet", "media", "github"],
+      f"internet kept while off: {tomllib.loads(saved)['pages']}")
+on_text = '[pages]\nenabled = ["home", "internet", "media"]\n'
+saved, _ = model.apply(on_text, {"pages": {"enabled": ["home", "media"], "nav": "left"}})
+check("internet" not in tomllib.loads(saved)["pages"]["enabled"], "internet removable while on")
+
+# An unknown tile state is off at runtime, so it reads and saves as "none".
+odd_text = '[[tiles]]\nlabel = "A"\nicon = "lock"\ncolor = "#112233"\naction = "lock"\nstate = "foo"\n'
+odd = model.read(tomllib.loads(odd_text))
+check(odd["tiles"][0].get("state") == "none", f"unknown tile state -> none: {odd['tiles']}")
+saved, _ = model.apply(odd_text, {"tiles": [{**odd["tiles"][0], "label": "B"}]})
+check(tomllib.loads(saved)["tiles"][0].get("state") == "none", "unknown tile state saved as none")
+
 if problems:
     print("\n".join(problems))
     sys.exit(1)

@@ -60,7 +60,9 @@ void ui_fmt_tokens(char *buf, size_t n, double t)
 void ui_fmt_countdown(char *buf, size_t n, time_t reset)
 {
     long s = (long)(reset - time(NULL));
-    if (s <= 0) {
+    if (reset == 0) {
+        buf[0] = 0;   // no reset time reported
+    } else if (s <= 0) {
         strlcpy(buf, "Resetting now", n);
     } else if (s >= 86400) {
         struct tm tm;
@@ -107,6 +109,8 @@ static void make_limit_card(lv_obj_t *page, limit_card_t *c, int x, const char *
 
     for (int i = 0; i < HUB_CLAUDE_POOLS; i++) {
         c->pool_name[i] = ui_label(card, g_font_14, COL_MUTED, "");
+        lv_obj_set_width(c->pool_name[i], inner - 60);
+        lv_label_set_long_mode(c->pool_name[i], LV_LABEL_LONG_DOT);
         c->pool_pct[i] = ui_label(card, g_font_16, COL_TEXT, "");
         lv_obj_set_width(c->pool_pct[i], 56);
         lv_obj_set_style_text_align(c->pool_pct[i], LV_TEXT_ALIGN_RIGHT, 0);
@@ -133,8 +137,10 @@ static void make_limit_card(lv_obj_t *page, limit_card_t *c, int x, const char *
 static void place_limit(limit_card_t *c)
 {
     const int cap_h = lv_font_get_line_height(g_font_14), pct_h = lv_font_get_line_height(g_font_28);
-    const int reset_h = lv_font_get_line_height(g_font_16), sub_h = lv_font_get_line_height(g_font_14);
+    const int sub_h = lv_font_get_line_height(g_font_14);
     bool has_sub = lv_label_get_text(c->sub)[0] != 0;
+    // Pool rows show their own resets, so with no reset line their space goes to the rows.
+    const int reset_h = c->pool_count > 0 && lv_label_get_text(c->reset)[0] == 0 ? 0 : lv_font_get_line_height(g_font_16);
     int sub_y = c->inner_h - sub_h;
     int reset_y = has_sub ? sub_y - reset_h : c->inner_h - reset_h;
     if (c->pool_count > 0) {
@@ -191,9 +197,20 @@ static void show_bar(limit_card_t *c, bool on)
     }
 }
 
+// Short form for a pool row's label ("3h 10m"); empty when no reset was reported.
+static void fmt_pool_reset(char *buf, size_t n, time_t reset)
+{
+    long s = (long)(reset - time(NULL));
+    if (reset == 0) buf[0] = 0;
+    else if (s <= 0) strlcpy(buf, "now", n);
+    else if (s >= 86400) snprintf(buf, n, "%ldd %ldh", s / 86400, (s / 3600) % 24);
+    else if (s >= 3600) snprintf(buf, n, "%ldh %02ldm", s / 3600, (s / 60) % 60);
+    else snprintf(buf, n, "%ldm", (s + 59) / 60);
+}
+
 static void set_pools(limit_card_t *c, const hub_quota_pool_t *pools, int count)
 {
-    char buf[12];
+    char buf[12], name[32], when[16];
     lv_obj_add_flag(c->bar, LV_OBJ_FLAG_HIDDEN);
     lv_obj_add_flag(c->pct, LV_OBJ_FLAG_HIDDEN);
     lv_obj_add_flag(c->big, LV_OBJ_FLAG_HIDDEN);
@@ -201,7 +218,10 @@ static void set_pools(limit_card_t *c, const hub_quota_pool_t *pools, int count)
     for (int i = 0; i < HUB_CLAUDE_POOLS; i++) {
         if (i < count) {
             uint32_t col = ui_remaining_color(pools[i].pct);
-            lv_label_set_text(c->pool_name[i], pools[i].name);
+            fmt_pool_reset(when, sizeof(when), pools[i].reset);
+            if (when[0]) snprintf(name, sizeof(name), "%s · %s", pools[i].name, when);
+            else strlcpy(name, pools[i].name, sizeof(name));
+            lv_label_set_text(c->pool_name[i], name);
             snprintf(buf, sizeof(buf), "%d%%", (int)(pools[i].pct + 0.5f));
             lv_label_set_text(c->pool_pct[i], buf);
             lv_obj_set_style_text_color(c->pool_pct[i], lv_color_hex(col), 0);
@@ -326,8 +346,7 @@ static void refresh_limits(void)
     if (c->pool_5h_count > 0) {
         set_pools(&s_5h, c->pools_5h, c->pool_5h_count);
         set_asof(s_5h.sub, c->limits_updated);
-        ui_fmt_countdown(buf, sizeof(buf), c->reset_5h);
-        lv_label_set_text(s_5h.reset, buf);
+        lv_label_set_text(s_5h.reset, "");   // each pool row carries its own reset
     } else if (!c->has_5h && c->has_7d && strcmp(c->provider, "codex") == 0) {
         // Some Codex plans only have a weekly limit.
         show_bar(&s_5h, false);
@@ -365,8 +384,7 @@ static void refresh_limits(void)
     if (c->pool_7d_count > 0) {
         set_pools(&s_7d, c->pools_7d, c->pool_7d_count);
         set_asof(s_7d.sub, c->limits_updated);
-        ui_fmt_countdown(buf, sizeof(buf), c->reset_7d);
-        lv_label_set_text(s_7d.reset, buf);
+        lv_label_set_text(s_7d.reset, "");
     } else if (c->has_7d) {
         set_limit(&s_7d, c->pct_7d, c->limits_remaining);
         set_asof(s_7d.sub, c->limits_updated);

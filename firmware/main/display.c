@@ -273,8 +273,9 @@ void display_set_screen_off_min(int minutes)
     if (same) return;
     nvs_handle_t h;
     if (nvs_open("hub", NVS_READWRITE, &h) == ESP_OK) {
-        nvs_set_u16(h, "off_min", (uint16_t)minutes);
-        nvs_commit(h);
+        esp_err_t err = nvs_set_u16(h, "off_min", (uint16_t)minutes);
+        if (err == ESP_OK) err = nvs_commit(h);
+        if (err != ESP_OK) ESP_LOGW(TAG, "screen-off setting not saved: %s", esp_err_to_name(err));
         nvs_close(h);
     }
 }
@@ -293,10 +294,11 @@ void display_set_night(int start_min, int end_min, int mode)
     // Kept on the board, so night mode works without the PC.
     nvs_handle_t h;
     if (nvs_open("hub", NVS_READWRITE, &h) == ESP_OK) {
-        nvs_set_i16(h, "n_start", (int16_t)start_min);
-        nvs_set_i16(h, "n_end", (int16_t)end_min);
-        nvs_set_u8(h, "n_mode", (uint8_t)mode);
-        nvs_commit(h);
+        esp_err_t err = nvs_set_i16(h, "n_start", (int16_t)start_min);
+        if (err == ESP_OK) err = nvs_set_i16(h, "n_end", (int16_t)end_min);
+        if (err == ESP_OK) err = nvs_set_u8(h, "n_mode", (uint8_t)mode);
+        if (err == ESP_OK) err = nvs_commit(h);
+        if (err != ESP_OK) ESP_LOGW(TAG, "night mode not saved: %s", esp_err_to_name(err));
         nvs_close(h);
     }
 }

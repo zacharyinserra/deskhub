@@ -275,27 +275,27 @@ def cmd_remove(path):
     if spec:
         host, port = str(gone.get("host", "")), int(gone.get("port", spec.default_port))
         raw_type = str(gone.get("type", spec.type))
-        service, key = poll.SERVICE, poll.secret_key(spec.type, host, port)
+        service = poll.SERVICE
+        keys = {poll.secret_key(spec.type, host, port), poll.secret_key(raw_type, host, port)}
         try:
-            if _keyring().get_password(service, key) is None:
-                alt = poll.secret_key(raw_type, host, port)
-                if raw_type == spec.type or _keyring().get_password(service, alt) is None:
-                    return
-                key = alt
+            keys = {k for k in keys if _keyring().get_password(service, k) is not None}
         except Exception:
             return
+        if not keys:
+            return
     elif gone_kind == "bambu_lan":
-        service, key = cloud.SERVICE, lan_key(str(gone.get("serial", "")))
+        service, keys = cloud.SERVICE, {lan_key(str(gone.get("serial", "")))}
     elif not any(p.get("account") == gone.get("account") for p in printers):
-        service, key = cloud.SERVICE, str(gone.get("account", ""))
+        service, keys = cloud.SERVICE, {str(gone.get("account", ""))}
     else:
         return
     if ask("Also delete the stored credential? (y/n)", "y").lower() == "y":
         kr = _keyring()
-        try:
-            kr.delete_password(service, key)
-        except kr.errors.PasswordDeleteError:
-            pass
+        for key in keys:
+            try:
+                kr.delete_password(service, key)
+            except kr.errors.PasswordDeleteError:
+                pass
 
 
 def _commands() -> dict:

@@ -334,15 +334,20 @@ static void on_layout(const cJSON *m)
     else if (!strcmp(sleep, "clock")) display_set_pc_sleep_mode(PC_SLEEP_CLOCK);
     else if (!strcmp(sleep, "off") || !strcmp(sleep, "screen_off")) display_set_pc_sleep_mode(PC_SLEEP_OFF);
     if (cJSON_IsNumber(cJSON_GetObjectItemCaseSensitive(m, "screen_off_min"))) {
-        display_set_screen_off_min((int)get_num(m, "screen_off_min", 0));
+        // Range-checked as a double: casting an out-of-range one to int is undefined.
+        double off = get_num(m, "screen_off_min", 0);
+        if (off >= 0 && off <= 240) display_set_screen_off_min((int)off);
     }
     // Night mode: "night_start"/"night_end" in minutes after midnight (-1 = off),
     // "night_style": "screen_off" ("off") | "clock". Only companions that know about it send it.
     if (cJSON_GetObjectItemCaseSensitive(m, "night_start")) {
         char style[16];
         copy_str(style, sizeof(style), m, "night_style");
-        display_set_night((int)get_num(m, "night_start", -1), (int)get_num(m, "night_end", -1),
-                          strcmp(style, "clock") == 0 ? PC_SLEEP_CLOCK : PC_SLEEP_OFF);
+        // Range-checked as doubles: an out-of-range cast to int is undefined.
+        double start = get_num(m, "night_start", -1), end = get_num(m, "night_end", -1);
+        if (start >= -1 && start < 1440 && end >= -1 && end < 1440) {
+            display_set_night((int)start, (int)end, strcmp(style, "clock") == 0 ? PC_SLEEP_CLOCK : PC_SLEEP_OFF);
+        }
     }
 }
 

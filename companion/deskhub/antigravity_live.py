@@ -63,18 +63,25 @@ def find_agy(configured: str = "") -> str | None:
 
 
 def plain_env(env=None) -> dict:
-    """Environment without inherited parent Antigravity session variables."""
+    """Environment without inherited parent Antigravity session variables. *_HOME is kept:
+    it picks the user's data folder, and `agy` must read the same profile we do."""
     out = dict(os.environ if env is None else env)
     for k in list(out):
         u = k.upper()
-        if u.startswith(("ANTIGRAVITY_", "AGY_")):
+        if u.startswith(("ANTIGRAVITY_", "AGY_")) and not u.endswith("_HOME"):
             del out[k]
     return out
 
 
+# A pool with no reset time (untouched, at 100%) is sent with reset 0 and trusted
+# only while the reading is this recent.
+NO_RESET_MAX_AGE = 15 * 60
+
+
 def _parse_reset(val, now: float) -> int | None:
-    if isinstance(val, (int, float)) and val > 1_000_000_000:
-        return int(val)
+    if isinstance(val, (int, float)) and not isinstance(val, bool) and val > 1_000_000_000:
+        # Epoch milliseconds are a thousand times larger than any epoch seconds we'll see.
+        return int(val / 1000) if val > 1_000_000_000_000 else int(val)
     if isinstance(val, str) and val.strip():
         try:
             return int(dt.datetime.fromisoformat(val.strip().replace("Z", "+00:00")).timestamp())
@@ -99,28 +106,42 @@ def _extract_pct_reset(b: dict, now: float) -> tuple[float, int] | None:
     reset = _parse_reset(b.get("reset_time") or b.get("resetTime") or b.get("resets_at"), now)
     if reset is None and isinstance(b.get("reset_in_seconds"), (int, float)):
         reset = int(now + float(b["reset_in_seconds"]))
-    if reset is None or reset <= time.time():
+    if reset is None:
+        reset = 0  # not reported: the window hasn't started
+    elif reset <= time.time():
         return None
     return round(max(0.0, min(100.0, float(pct))), 1), reset
 
 
-def _classify_pool(group_hint: str, bucket_id: str, window_hint: str, reset: int, now: float) -> tuple[str, str]:
-    """Return (pool_label, window_slot) where pool_label is 'Gemini' or 'Claude/GPT'
-    and window_slot is '5h' or '7d'."""
+def _pool_label(group_hint: str, bucket_id: str) -> str:
     combined = f"{group_hint} {bucket_id}".lower()
     if any(k in combined for k in ("3p", "third", "claude", "gpt", "openai", "anthropic", "oss")):
-        label = "Claude/GPT"
-    else:
-        label = "Gemini"
+        return "Claude/GPT"
+    return "Gemini"
 
+
+def _window_seconds(b) -> float | None:
+    if not isinstance(b, dict):
+        return None
+    for key, scale in (("window_seconds", 1), ("duration_seconds", 1), ("window_minutes", 60),
+                       ("window_hours", 3600), ("duration", 1)):
+        v = b.get(key)
+        if isinstance(v, (int, float)) and not isinstance(v, bool) and v > 0:
+            return float(v) * scale
+    return None
+
+
+def _window_slot(window_hint: str, bucket_id: str, b) -> str | None:
+    """'5h' or '7d' when the bucket says which window it is, else None."""
     w = f"{window_hint} {bucket_id}".lower()
     if any(k in w for k in ("5h", "five_hour", "5_hour", "5-hour", "rolling", "short")):
-        slot = "5h"
-    elif any(k in w for k in ("week", "7d", "seven_day", "7-day")):
-        slot = "7d"
-    else:
-        slot = "5h" if (reset - now) <= 6 * 3600 else "7d"
-    return label, slot
+        return "5h"
+    if any(k in w for k in ("week", "7d", "seven_day", "7-day")):
+        return "7d"
+    secs = _window_seconds(b)
+    if secs is not None:
+        return "5h" if secs <= 6 * 3600 else "7d"
+    return None
 
 
 def parse_usage_json(data: dict, updated: float | None = None) -> dict:
@@ -136,15 +157,19 @@ def parse_usage_json(data: dict, updated: float | None = None) -> dict:
     """
     if not isinstance(data, dict):
         return {}
-    now = float(updated if updated is not None else data.get("updated") or time.time())
-    # (slot, label) -> {"name": label, "pct": pct, "reset": reset}
-    pools: dict[tuple[str, str], dict] = {}
+    now = updated
+    if now is None:
+        try:
+            now = float(data.get("updated") or time.time())
+        except (TypeError, ValueError):
+            now = time.time()
+    # (label, slot or None, pct, reset); slot None = the bucket didn't say which window.
+    found: list[tuple[str, str | None, float, int]] = []
 
-    def record(label: str, slot: str, pct: float, reset: int):
-        key = (slot, label)
-        prev = pools.get(key)
-        if prev is None or pct < prev["pct"]:
-            pools[key] = {"name": label, "pct": pct, "reset": reset}
+    def add(ghint: str, bid: str, whint: str, b):
+        got = _extract_pct_reset(b, now)
+        if got:
+            found.append((_pool_label(ghint, bid), _window_slot(whint, bid, b), got[0], got[1]))
 
     # 1. `agy --print "/usage" --output-format json`: command.data.groups[].buckets[]
     cmd_data = ((data.get("command") or {}).get("data") if isinstance(data.get("command"), dict) else None) or data.get("data") or data
@@ -157,32 +182,46 @@ def parse_usage_json(data: dict, updated: float | None = None) -> dict:
             buckets = g.get("buckets")
             if isinstance(buckets, list):
                 for b in buckets:
-                    got = _extract_pct_reset(b, now)
-                    if got:
-                        bid = str(b.get("id") or b.get("name") or "")
-                        whint = str(b.get("window") or b.get("type") or "")
-                        label, slot = _classify_pool(ghint, bid, whint, got[1], now)
-                        record(label, slot, got[0], got[1])
+                    if isinstance(b, dict):
+                        add(ghint, str(b.get("id") or b.get("name") or ""),
+                            str(b.get("window") or b.get("type") or ""), b)
 
     # 2. Top-level buckets list fallback
     if isinstance(cmd_data, dict) and isinstance(cmd_data.get("buckets"), list):
         for b in cmd_data["buckets"]:
-            got = _extract_pct_reset(b, now)
-            if got:
-                bid = str(b.get("id") or b.get("name") or "")
-                whint = str(b.get("window") or b.get("type") or "")
-                label, slot = _classify_pool("", bid, whint, got[1], now)
-                record(label, slot, got[0], got[1])
+            if isinstance(b, dict):
+                add("", str(b.get("id") or b.get("name") or ""),
+                    str(b.get("window") or b.get("type") or ""), b)
 
     # 3. `agy` statusline `quota` dict: {"gemini-5h": {"remaining_fraction": ...}, ...}
     quota = data.get("quota")
     if isinstance(quota, dict):
         for bid, b in quota.items():
-            got = _extract_pct_reset(b, now)
-            if got:
-                whint = str(b.get("window") or "") if isinstance(b, dict) else ""
-                label, slot = _classify_pool("", str(bid), whint, got[1], now)
-                record(label, slot, got[0], got[1])
+            if isinstance(b, dict):
+                add("", str(bid), str(b.get("window") or ""), b)
+
+    # (slot, label) -> {"name": label, "pct": pct, "reset": reset}
+    pools: dict[tuple[str, str], dict] = {}
+
+    def record(label: str, slot: str, pct: float, reset: int):
+        key = (slot, label)
+        prev = pools.get(key)
+        if prev is None or pct < prev["pct"]:
+            pools[key] = {"name": label, "pct": pct, "reset": reset}
+
+    for label, slot, pct, reset in found:
+        if slot:
+            record(label, slot, pct, reset)
+    # Buckets that didn't name their window. One resetting more than 6h out must be weekly.
+    # A sooner (or unknown) reset is ambiguous: a weekly bucket in its last hours looks
+    # like a 5-hour one, so it's only taken as 5-hour when the pool has no 5-hour bucket yet.
+    for label, slot, pct, reset in found:
+        if slot:
+            continue
+        if reset and reset - now > 6 * 3600:
+            record(label, "7d", pct, reset)
+        else:
+            record(label, "7d" if ("5h", label) in pools else "5h", pct, reset)
 
     if not pools:
         return {}
@@ -286,13 +325,30 @@ def read_status_file(path: pathlib.Path = STATUS_FILE) -> dict:
     return parse_usage_json(data)
 
 
+def _age(updated, now: float) -> float:
+    if isinstance(updated, (int, float)) and not isinstance(updated, bool):
+        return now - updated
+    return float("inf")
+
+
+def _reset_valid(reset, now: float, recent: bool) -> bool:
+    """Reset still ahead, or not reported (0) on a recent reading."""
+    if not isinstance(reset, (int, float)) or isinstance(reset, bool):
+        return False
+    return reset > now or (reset == 0 and recent)
+
+
 def _unexpired(limits: dict, now: float | None = None) -> dict:
     now = time.time() if now is None else now
 
-    def live(p) -> bool:
-        return isinstance(p, dict) and isinstance(p.get("reset"), (int, float)) and p["reset"] > now
+    recent = _age(limits.get("updated"), now) < NO_RESET_MAX_AGE
 
-    out: dict = {"remaining": True, "updated": limits.get("updated", 0)}
+    def live(p) -> bool:
+        return isinstance(p, dict) and _reset_valid(p.get("reset"), now, recent)
+
+    upd = limits.get("updated")
+    out: dict = {"remaining": True,
+                 "updated": upd if isinstance(upd, (int, float)) and not isinstance(upd, bool) else 0}
     for slot, key in (("five_hour", "pools_5h"), ("seven_day", "pools_7d")):
         pools = [p for p in limits.get(key) or [] if live(p)]
         if pools:
@@ -334,8 +390,9 @@ class AntigravityLive:
         if not self._last:
             return False
         now = time.time()
+        recent = _age(self._last.get("updated"), now) < NO_RESET_MAX_AGE
         return any(
-            isinstance(self._last.get(k), dict) and self._last[k].get("reset", 0) > now
+            isinstance(self._last.get(k), dict) and _reset_valid(self._last[k].get("reset"), now, recent)
             for k in ("five_hour", "seven_day")
         )
 

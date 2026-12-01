@@ -117,7 +117,7 @@ def _norm_tile_state(val) -> str:
     s = str(val).strip().lower()
     if s in ("", "none", "off"):
         return "none"
-    return s if s in STATE_CHOICES else "auto"
+    return s if s in STATE_CHOICES else "none"   # shortcuts.py treats an unknown state as off
 
 
 def read(cfg: dict) -> dict:
@@ -318,6 +318,11 @@ def _write_pages(doc, p: dict):
         n = normalize_page(raw)
         if n != "home" and n not in order:
             order.append(n)
+    if (doc.get("internet") or {}).get("enabled") is False and "internet" not in order:
+        # enabled_pages hides it while [internet] is off; saving the Pages tab mustn't drop it.
+        raw = [n for n in (normalize_page(x) for x in (pages.get("enabled") or [])) if n != "home"]
+        if "internet" in raw:
+            order.insert(min(raw.index("internet") + 1, len(order)), "internet")
     if pages.get("enabled") != order:
         arr = tomlkit.array()
         arr.extend(order)

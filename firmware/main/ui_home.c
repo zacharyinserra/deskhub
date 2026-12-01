@@ -1055,7 +1055,8 @@ static void claude_limit(int i, bool has, float pct, time_t reset, const char *p
     // An old reading says so instead of counting down, so it isn't taken as current.
     if (ui_limits_stale(g_claude.limits_updated)) ui_fmt_asof(when, sizeof(when), g_claude.limits_updated);
     else ui_fmt_countdown(when, sizeof(when), reset);
-    if (pool) snprintf(sub, sizeof(sub), "%s · %s", pool, when);
+    if (pool && when[0]) snprintf(sub, sizeof(sub), "%s · %s", pool, when);
+    else if (pool) strlcpy(sub, pool, sizeof(sub));
     else strlcpy(sub, when, sizeof(sub));
     lv_label_set_text(s_cl_sub[i], sub);
 }
