@@ -2,7 +2,8 @@ name: Release
 
 # Push a tag like v0.2.0 (matching `version` in companion/pyproject.toml) to build the
 # Windows installer and portable zip and publish them as a GitHub release.
-# A tag with a suffix (v0.2.0-beta.1) makes a prerelease.
+# A tag with a suffix (v0.2.0-beta.1) makes a prerelease. The release notes are the
+# version's section of CHANGELOG.md, or generated from the commits when it has none.
 
 on:
   push:
@@ -53,7 +54,11 @@ jobs:
           $dist = "companion/release/dist"
           $files = "$dist/DeskHub-$env:VERSION-setup.exe", "$dist/DeskHub-$env:VERSION-portable.zip"
           foreach ($f in $files) { if (-not (Test-Path $f)) { Write-Error "missing $f"; exit 1 } }
-          $ghArgs = @($env:GITHUB_REF_NAME) + $files + @("--title", "Desk Hub $env:VERSION", "--generate-notes")
+          $ghArgs = @($env:GITHUB_REF_NAME) + $files + @("--title", "Desk Hub $env:VERSION")
+          # The version's CHANGELOG.md section, or notes generated from the commits.
+          $notes = Join-Path $env:RUNNER_TEMP "notes.md"
+          ./companion/release/notes.ps1 -Version $env:VERSION -Out $notes
+          if ($LASTEXITCODE -eq 0) { $ghArgs += @("--notes-file", $notes) } else { $ghArgs += "--generate-notes" }
           if ($env:GITHUB_REF_NAME -match '-') { $ghArgs += "--prerelease" }
           gh release create @ghArgs
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
