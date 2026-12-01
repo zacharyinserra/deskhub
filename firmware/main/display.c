@@ -125,6 +125,7 @@ static void touch_cb(lv_indev_t *indev, lv_indev_data_t *data)
 // and a touch brings it back for a minute.
 static int s_night_start = -1, s_night_end = -1;   // minutes after midnight; -1 = no night mode
 static int s_night_mode = PC_SLEEP_OFF;
+static int s_screen_off_min = CONFIG_HUB_SCREEN_OFF_MIN;
 static int s_dark_mode = PC_SLEEP_NONE;            // what the board is doing now
 static int64_t s_dark_eval_us;                     // when that was last worked out
 
@@ -173,12 +174,10 @@ static void idle_check(void)
             ui_saver_show(true);
         }
     }
-#if CONFIG_HUB_SCREEN_OFF_MIN > 0
-    if (s_screen_on && idle > (int64_t)CONFIG_HUB_SCREEN_OFF_MIN * 60 * 1000000) {
+    if (s_screen_off_min > 0 && s_screen_on && idle > (int64_t)s_screen_off_min * 60 * 1000000) {
         board_backlight(false);
         s_screen_on = false;
     }
-#endif
 }
 static void lvgl_task(void *arg)
 {
@@ -257,7 +256,28 @@ static void load_night(void)
         s_night_end = end;
         s_night_mode = mode;
     }
+    uint16_t off_min;
+    if (nvs_get_u16(h, "off_min", &off_min) == ESP_OK && off_min <= 240) {
+        s_screen_off_min = off_min;
+    }
     nvs_close(h);
+}
+
+void display_set_screen_off_min(int minutes)
+{
+    if (minutes < 0 || minutes > 240) return;
+    display_lock();
+    bool same = minutes == s_screen_off_min;
+    s_screen_off_min = minutes;
+    display_unlock();
+    if (same) return;
+    nvs_handle_t h;
+    if (nvs_open("hub", NVS_READWRITE, &h) == ESP_OK) {
+        esp_err_t err = nvs_set_u16(h, "off_min", (uint16_t)minutes);
+        if (err == ESP_OK) err = nvs_commit(h);
+        if (err != ESP_OK) ESP_LOGW(TAG, "screen-off setting not saved: %s", esp_err_to_name(err));
+        nvs_close(h);
+    }
 }
 
 void display_set_night(int start_min, int end_min, int mode)
@@ -274,10 +294,11 @@ void display_set_night(int start_min, int end_min, int mode)
     // Kept on the board, so night mode works without the PC.
     nvs_handle_t h;
     if (nvs_open("hub", NVS_READWRITE, &h) == ESP_OK) {
-        nvs_set_i16(h, "n_start", (int16_t)start_min);
-        nvs_set_i16(h, "n_end", (int16_t)end_min);
-        nvs_set_u8(h, "n_mode", (uint8_t)mode);
-        nvs_commit(h);
+        esp_err_t err = nvs_set_i16(h, "n_start", (int16_t)start_min);
+        if (err == ESP_OK) err = nvs_set_i16(h, "n_end", (int16_t)end_min);
+        if (err == ESP_OK) err = nvs_set_u8(h, "n_mode", (uint8_t)mode);
+        if (err == ESP_OK) err = nvs_commit(h);
+        if (err != ESP_OK) ESP_LOGW(TAG, "night mode not saved: %s", esp_err_to_name(err));
         nvs_close(h);
     }
 }

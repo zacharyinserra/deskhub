@@ -141,9 +141,9 @@ check(pr.model_of({"serial": "01P00A1"}) == "P1S" and pr.model_of({"serial": "09
 # ---- pages ----------------------------------------------------------------------
 import deskhub.pages as _pg  # noqa: E402
 _pg.steam_installed = lambda: False
-check(enabled_pages({}) == ["home", "stats", "ai", "calendar", "weather", "media", "timer", "network", "shortcuts"], "default pages")
+check(enabled_pages({}) == ["home", "stats", "ai", "calendar", "weather", "media", "timer", "internet", "shortcuts"], "default pages")
 _pg.steam_installed = lambda: True
-check(enabled_pages({}) == ["home", "stats", "ai", "calendar", "weather", "media", "timer", "games", "network", "shortcuts"], "games auto-added")
+check(enabled_pages({}) == ["home", "stats", "ai", "calendar", "weather", "media", "timer", "games", "internet", "shortcuts"], "games auto-added")
 _pg.steam_installed = lambda: False
 check("printer" in enabled_pages({"printers": [{"serial": "x"}]}), "printer auto-added")
 check(enabled_pages({"pages": {"enabled": ["stats"]}, "printers": [{"serial": "x"}]}) == ["home", "stats"],
@@ -412,7 +412,8 @@ store.clear()
 run(printers_cli.cmd_add_cloud, ["a@b.c", "us", "123456", "all"], ["pw"])
 bc.make_client = bc_make_client
 cfg = tomllib.loads(tmp.read_text())
-check([p["serial"] for p in cfg["printers"]] == ["01P00A111", "030000222"], f"cloud printers saved: {cfg.get('printers')}")
+check([p["serial"] for p in cfg["printers"]] == ["01P00A111", "030000222"]
+      and all(p["type"] == "bambu_cloud" for p in cfg["printers"]), f"cloud printers saved: {cfg.get('printers')}")
 check(store.get((bc.SERVICE, "a@b.c")) == "TOKEN-2" and "TOKEN" not in tmp.read_text(), "token in keyring only")
 check(cfg["pages"]["enabled"] == ["home", "stats", "printer"] and "# my config" in tmp.read_text(),
       "printer page added, comments kept")
@@ -420,7 +421,7 @@ check(cfg["pages"]["enabled"] == ["home", "stats", "printer"] and "# my config" 
 printers_cli.probe_local = lambda *a, **k: (False, "No answer (stubbed)")
 run(printers_cli.cmd_add_local, ["127.0.0.1", "01P00A999", "Shop", "y"], [CODE])
 cfg = tomllib.loads(tmp.read_text())
-check(any(p["serial"] == "01P00A999" and p["type"] == "local" and p["host"] == "127.0.0.1" for p in cfg["printers"]),
+check(any(p["serial"] == "01P00A999" and p["type"] == "bambu_lan" and p["host"] == "127.0.0.1" for p in cfg["printers"]),
       "local printer saved (anyway)")
 check(store.get((bc.SERVICE, "lan:01P00A999")) == CODE and CODE not in tmp.read_text(), "access code in keyring only")
 

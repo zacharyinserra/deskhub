@@ -32,9 +32,11 @@ check(state["pages"]["enabled"][0] == "home", "home first")
 check(state["pages"]["nav"] == "left", "nav default")
 check(len(state["home"]["grid"]) == 5 and state["home"]["header"] is True, f"grid read: {state['home']}")
 check(len(state["tiles"]) == 8 and state["tiles"][0]["action"] == "mic", "tiles read")
-check(state["display"] == {"pc_sleep": "off", "night": "", "night_style": "off"}, f"display: {state['display']}")
+check(state["display"] == {"pc_sleep": "screen_off", "screen_off_minutes": 0, "night": "", "night_style": "screen_off"},
+      f"display: {state['display']}")
+check(state["lists"]["calendars"] == [], "example has no active dummy calendar feed")
 m = model.meta()
-check({w["id"] for w in m["widgets"]} >= {"clock", "events", "github"}, "widgets in meta")
+check({w["id"] for w in m["widgets"]} >= {"clock", "ai", "internet", "events", "github"}, "widgets in meta")
 check(next(w for w in m["widgets"] if w["id"] == "events")["heights"] == [1, 2, 3], "events heights")
 
 # ---- checks ----
@@ -48,9 +50,9 @@ bad_tiles = {"tiles": [{"label": "X", "icon": "nope", "color": "red", "action": 
                        {"label": "Y", "icon": "lock", "color": "#112233", "action": "run", "target": ""},
                        {"label": "Z", "icon": "lock", "color": "#112233", "action": "volume", "target": "louder"}]}
 tp = " | ".join(model.problems(bad_tiles)["tiles"])
-check("icon" in tp and "colour" in tp and "nokey" in tp, f"tile problems: {tp}")
+check("icon" in tp and "color" in tp and "nokey" in tp, f"tile problems: {tp}")
 check("Y:" in tp and "Z:" in tp, f"empty run and bad volume target: {tp}")
-check("display" in model.problems({"display": {"pc_sleep": "off", "night": "late", "night_style": "off"}}), "bad night")
+check("display" in model.problems({"display": {"pc_sleep": "screen_off", "night": "late", "night_style": "screen_off"}}), "bad night")
 check("pages" in model.problems({"pages": {"enabled": ["home", "nope"], "nav": "left"}}), "unknown page")
 
 # ---- writing ----
@@ -62,26 +64,40 @@ new["home"]["grid"] = [{"widget": "weather", "x": 0, "y": 0, "w": 2, "h": 1},
 new["home"]["header"] = False
 new["tiles"] = new["tiles"][:2] + [{"label": "Code", "icon": "code", "color": "#2F6F5E", "action": "run",
                                     "target": "code ."}]
-new["display"] = {"pc_sleep": "clock", "night": "11pm-7", "night_style": "clock"}
+new["display"] = {"pc_sleep": "clock", "screen_off_minutes": 10, "night": "11pm-7", "night_style": "clock"}
 check(model.problems(new) == {}, f"new state ok: {model.problems(new)}")
 text, changed = model.apply(example, new)
 check(set(changed) == {"pages", "home", "tiles", "display"}, f"changed: {changed}")
-check("# Must match \"Companion token\"" in text and "# Shortcut tiles, in order." in text, "comments survive")
+check("# Must match \"Companion token\"" in text and "# Shortcut buttons, in order." in text, "comments survive")
 again = model.read(tomllib.loads(text))
 check(again["pages"] == {"enabled": ["home", "media", "stats"], "nav": "bottom"}, f"pages: {again['pages']}")
 check(again["home"]["header"] is False and len(again["home"]["grid"]) == 2, f"home: {again['home']}")
 check(again["tiles"][2] == {"label": "Code", "icon": "code", "color": "#2f6f5e", "action": "run", "target": "code ."},
       f"tile: {again['tiles'][2]}")
 check(again["tiles"][0]["target"] == "", "mic tile keeps empty target")
-check(again["display"] == {"pc_sleep": "clock", "night": "23:00-07:00", "night_style": "clock"}, f"display: {again['display']}")
+check(again["display"] == {"pc_sleep": "clock", "screen_off_minutes": 10, "night": "23:00-07:00", "night_style": "clock"},
+      f"display: {again['display']}")
 check(tomllib.loads(text)["hub"]["token"] == "change-me", "other sections untouched")
+
+# Legacy config aliases round-trip cleanly when read.
+legacy_state = model.read(tomllib.loads(
+    '[pages]\nenabled = ["home", "network"]\n'
+    '[display]\npc_sleep = "off"\nnight_style = "off"\n'
+    '[[tiles]]\nlabel = "Lock"\nicon = "lock"\ncolor = "#112233"\naction = "lock"\nstate = ""\n'
+    '[[media_servers]]\ntype = "plex"\nname = "Plex"\nurl = "http://10.0.0.2:32400"\n'
+))
+check(legacy_state["pages"]["enabled"] == ["home", "internet"], f"legacy page alias: {legacy_state['pages']}")
+check(legacy_state["display"]["pc_sleep"] == "screen_off" and legacy_state["display"]["night_style"] == "screen_off",
+      f"legacy display aliases: {legacy_state['display']}")
+check(legacy_state["tiles"][0].get("state") == "none", f"legacy empty tile state -> none: {legacy_state['tiles']}")
+check(len(legacy_state["lists"]["media_servers"]) == 1, f"legacy media_servers read: {legacy_state['lists']['media_servers']}")
 
 # Nothing changed: the file comes back byte for byte.
 same, changed = model.apply(example, state)
 check(same == example and changed == [], f"no-op save changes nothing: {changed}")
 
 # Turning night mode off removes the key.
-text2, _ = model.apply(text, {"display": {"pc_sleep": "clock", "night": "", "night_style": "clock"}})
+text2, _ = model.apply(text, {"display": {"pc_sleep": "clock", "screen_off_minutes": 10, "night": "", "night_style": "clock"}})
 check("night =" not in text2.replace("# night", ""), "night removed")
 
 # ---- options (services) ----
@@ -121,11 +137,12 @@ try:
         pass
     actions.game_remove(cfgp, {"index": 0})
     check(not tomllib.loads(cfgp.read_text(encoding="utf-8")).get("games"), "game removed")
+    cfgp.write_text(cfgp.read_text(encoding="utf-8") + '\n[[calendar.feeds]]\nname = "Personal"\nurl = "https://x.test/a.ics"\ncolor = "#7c9cff"\n', encoding="utf-8")
     actions.calendar_edit(cfgp, {"index": 0, "name": "Home", "color": "#112233"})
     feed = tomllib.loads(cfgp.read_text(encoding="utf-8"))["calendar"]["feeds"][0]
     check(feed["name"] == "Home" and feed["color"] == "#112233", f"calendar edited: {feed}")
     actions.calendar_remove(cfgp, {"index": 0})
-    check(tomllib.loads(cfgp.read_text(encoding="utf-8"))["calendar"]["feeds"] == [], "calendar removed")
+    check(tomllib.loads(cfgp.read_text(encoding="utf-8"))["calendar"].get("feeds", []) == [], "calendar removed")
     check("# Must match \"Companion token\"" in cfgp.read_text(encoding="utf-8"), "action keeps comments")
     try:
         actions.calendar_remove(cfgp, {"index": 0})
@@ -218,6 +235,23 @@ try:
     app.stop()
 finally:
     shutil.rmtree(tmp, ignore_errors=True)
+
+# The Internet page choice survives a Pages save while [internet] is off.
+off_text = '[internet]\nenabled = false\n[pages]\nenabled = ["home", "network", "media"]\n'
+check("internet" not in model.read(tomllib.loads(off_text))["pages"]["enabled"], "internet hidden while off")
+saved, _ = model.apply(off_text, {"pages": {"enabled": ["home", "media", "github"], "nav": "left"}})
+check(tomllib.loads(saved)["pages"]["enabled"] == ["home", "internet", "media", "github"],
+      f"internet kept while off: {tomllib.loads(saved)['pages']}")
+on_text = '[pages]\nenabled = ["home", "internet", "media"]\n'
+saved, _ = model.apply(on_text, {"pages": {"enabled": ["home", "media"], "nav": "left"}})
+check("internet" not in tomllib.loads(saved)["pages"]["enabled"], "internet removable while on")
+
+# An unknown tile state is off at runtime, so it reads and saves as "none".
+odd_text = '[[tiles]]\nlabel = "A"\nicon = "lock"\ncolor = "#112233"\naction = "lock"\nstate = "foo"\n'
+odd = model.read(tomllib.loads(odd_text))
+check(odd["tiles"][0].get("state") == "none", f"unknown tile state -> none: {odd['tiles']}")
+saved, _ = model.apply(odd_text, {"tiles": [{**odd["tiles"][0], "label": "B"}]})
+check(tomllib.loads(saved)["tiles"][0].get("state") == "none", "unknown tile state saved as none")
 
 if problems:
     print("\n".join(problems))

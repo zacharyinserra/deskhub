@@ -3,6 +3,7 @@ keep a credential in the Windows credential store, read firmware settings, or
 build and flash the firmware. Each action takes the page's arguments and returns
 JSON for it; ActionError carries a message to show.
 """
+import json
 import os
 import pathlib
 import re
@@ -33,7 +34,7 @@ def _text(args: dict, key: str, what: str = "", required: bool = True) -> str:
 def _color(args: dict, default: str) -> str:
     c = str(args.get("color") or default)
     if not _HEX.fullmatch(c):
-        raise ActionError("colour must look like #3a4256")
+        raise ActionError("color must look like #3a4256")
     return c.lower()
 
 
@@ -74,7 +75,124 @@ def _status_code(e: Exception):
 
 # ---- keys and hooks -------------------------------------------------------------
 
+def _antigravity_probe(home_str: str = "") -> dict:
+    from ..antigravity_live import find_agy, read_status_file
+    from ..antigravity_usage import AntigravityUsage, antigravity_roots, gemini_root
+
+    base = gemini_root(home_str)
+    roots = antigravity_roots(home_str)
+    usage = AntigravityUsage(home_str)
+    files = list(usage.transcript_files())
+    snap = usage.snapshot() if files else None
+    today = snap["today"] if snap else {"tokens": 0, "messages": 0}
+    agy_bin = find_agy()
+    cached = read_status_file()
+    return {
+        "found": bool(roots),
+        "surfaces": [r.name for r in roots],
+        "path": str(base),
+        "transcripts": len(files),
+        "today_tokens": today["tokens"],
+        "today_messages": today["messages"],
+        "agy_found": bool(agy_bin),
+        "agy_path": agy_bin or "",
+        "cached_quota": bool(cached),
+    }
+
+
+def antigravity_check(path, args):
+    info = _antigravity_probe(str(args.get("home") or ""))
+    if not info["found"]:
+        raise ActionError(f"no Antigravity folder found under {info['path']}")
+    n = info["transcripts"]
+    tok = info["today_tokens"]
+    where = ", ".join(info["surfaces"])
+    msg = (f"Found {where} under {info['path']}, waiting for your first conversation." if n == 0
+           else f"Found {n} conversation{'s' if n != 1 else ''} across {where} ({tok:,} tokens today).")
+    return {"message": msg, "antigravity": info}
+
+
+def antigravity_quota_check(path, args):
+    import tempfile
+
+    from ..antigravity_live import STATUS_FILE, fetch_agy_usage, find_agy
+
+    agy = find_agy()
+    if not agy:
+        raise ActionError("`agy` CLI is not installed yet — click 'Install / sign in to agy' first")
+    limits, err = fetch_agy_usage(agy)
+    if not limits:
+        raise ActionError(err or "couldn't read quota from `agy`")
+    try:
+        STATUS_FILE.parent.mkdir(parents=True, exist_ok=True)
+        fd, tmp = tempfile.mkstemp(dir=STATUS_FILE.parent, suffix=".tmp")
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(limits, f)
+        os.replace(tmp, STATUS_FILE)
+    except OSError:
+        pass
+    parts = []
+    for p in limits.get("pools_5h", []):
+        parts.append(f"{p['name']} 5h: {p['pct']:.0f}%")
+    for p in limits.get("pools_7d", []):
+        parts.append(f"{p['name']} 7d: {p['pct']:.0f}%")
+    summary = ", ".join(parts) if parts else "quota received"
+    return {"message": f"Remaining quota — {summary}.", "antigravity": _antigravity_probe(), "limits": limits}
+
+
+def antigravity_agy_terminal(path, args):
+    """Open PowerShell to install `agy` (if missing) and launch `agy` for Google sign-in."""
+    from ..antigravity_live import find_agy
+
+    agy = find_agy()
+    if sys.platform == "win32":
+        if agy:
+            ps = f'& "{agy}"'
+        else:
+            ps = ('Write-Host "Installing Google Antigravity CLI (agy)..." -ForegroundColor Cyan; '
+                  'irm https://antigravity.google/cli/install.ps1 | iex; '
+                  '$agy = Join-Path $env:LOCALAPPDATA "agy\\bin\\agy.exe"; '
+                  'if (Test-Path $agy) { & $agy } else { agy }')
+        subprocess.Popen(["powershell", "-NoExit", "-Command", ps],
+                         creationflags=subprocess.CREATE_NEW_CONSOLE)
+    else:
+        subprocess.Popen([agy or "agy"])
+    return {"message": ("Opened `agy` in a terminal window. Complete Google sign-in if prompted, then click 'Test agy quota'."
+                        if agy else
+                        "Opened PowerShell to install `agy` and sign in. Once signed in, click 'Test agy quota'.")}
+
+
+def _codex_probe(home_str: str = "") -> dict:
+    from ..codex_usage import CodexUsage, codex_home
+
+    home = codex_home(home_str)
+    sessions = home / "sessions"
+    files = list(sessions.glob("**/*.jsonl")) if sessions.is_dir() else []
+    snap = CodexUsage(home).snapshot() if files else None
+    today = snap["today"] if snap else {"tokens": 0, "messages": 0}
+    return {
+        "found": home.is_dir(),
+        "sessions": len(files),
+        "path": str(home),
+        "today_tokens": today["tokens"],
+        "today_messages": today["messages"],
+    }
+
+
+def codex_check(path, args):
+    info = _codex_probe(str(args.get("home") or ""))
+    if not info["found"]:
+        raise ActionError(f"folder not found: {info['path']}")
+    n = info["sessions"]
+    tok = info["today_tokens"]
+    msg = (f"Found {info['path']}, waiting for your first Codex session." if n == 0
+           else f"Found {n} session{'s' if n != 1 else ''} in {info['path']} ({tok:,} tokens today).")
+    return {"message": msg, "codex": info}
+
+
 def secrets_status(path, args):
+    import tomllib
+
     from .. import github, steam_web
     from ..setup_cli import hook_events_installed, hook_events_wanted
     from ..steam import steam_installed
@@ -85,8 +203,16 @@ def secrets_status(path, args):
     except Exception:
         wanted = installed
     hooks = "missing" if not installed else "current" if installed >= wanted else "old"
+    try:
+        cfg = tomllib.loads(pathlib.Path(path).read_text(encoding="utf-8"))
+        cx_home = str((cfg.get("codex") or {}).get("home") or "")
+        ag_home = str((cfg.get("antigravity") or {}).get("home") or "")
+    except (OSError, ValueError):
+        cx_home = ag_home = ""
     return {"steam_key": bool(steam_web.get_key()), "github_token": bool(github.get_token()),
-            "steam_installed": steam_installed(), "hooks": hooks}
+            "steam_installed": steam_installed(), "hooks": hooks,
+            "codex": _codex_probe(cx_home),
+            "antigravity": _antigravity_probe(ag_home)}
 
 
 def steam_key_set(path, args):
@@ -233,6 +359,8 @@ def calendar_remove(path, args):
     gone = feeds[i]
     user = gone.get("username") if str(gone.get("type", "")).lower() == "caldav" else None
     del feeds[i]
+    if not feeds and "calendar" in doc and "feeds" in doc["calendar"]:
+        del doc["calendar"]["feeds"]
     write(path, doc)
     if user and not any(f.get("username") == user for f in feeds):
         _forget(KEYRING_SERVICE, str(user))
@@ -249,7 +377,8 @@ def printer_add(path, args):
     from ..printer import MAX_PRINTERS, MODELS, lan_key, probe_local
     from ..printers_cli import _same, printers_of
 
-    kind = _text(args, "type", "the brand")
+    raw_kind = _text(args, "type", "the brand")
+    kind = ptypes.normalize_type(raw_kind)
     host = _text(args, "host", "the IP address")
     if not _HOST.fullmatch(host):
         raise ActionError("that doesn't look like an IP address or host name")
@@ -261,11 +390,11 @@ def printer_add(path, args):
     if len(printers) >= MAX_PRINTERS:
         raise ActionError(f"the board shows at most {MAX_PRINTERS} printers; remove one first")
 
-    if kind == "local":
+    if kind == "bambu_lan":
         serial = str(fields.get("serial", "")).strip().upper()
         if not serial or not secret:
             raise ActionError("the serial number and access code are both needed")
-        entry = {"name": "", "type": "local", "serial": serial, "host": host}
+        entry = {"name": "", "type": "bambu_lan", "serial": serial, "host": host}
         if any(_same(p, entry) for p in printers):
             raise ActionError(f"{serial} is already added")
         try:
@@ -311,7 +440,7 @@ def printer_add(path, args):
         if secret:
             _keyring().set_password(poll.SERVICE, poll.secret_key(spec.type, host, port), secret)
     else:
-        raise ActionError(f"no printer type {kind!r}")
+        raise ActionError(f"no printer type {raw_kind!r}")
 
     import tomlkit
 
@@ -326,6 +455,7 @@ def printer_add(path, args):
 def printer_remove(path, args):
     from .. import bambu_cloud as cloud
     from .. import printer_poll as poll
+    from .. import printer_types as ptypes
     from ..printer import lan_key
     from ..printers_cli import _spec, printers_of
 
@@ -335,15 +465,31 @@ def printer_remove(path, args):
     gone = dict(printers[i])
     del printers[i]
     write(path, doc)
-    spec = _spec(str(gone.get("type", "")))
+    gone_kind = ptypes.normalize_type(gone.get("type"))
+    spec = _spec(gone_kind)
     if spec:
-        _forget(poll.SERVICE, poll.secret_key(spec.type, str(gone.get("host", "")),
-                                              int(gone.get("port", spec.default_port))))
-    elif gone.get("type") == "local":
+        host, port = str(gone.get("host", "")), int(gone.get("port", spec.default_port))
+        _forget(poll.SERVICE, poll.secret_key(spec.type, host, port))
+        raw_t = str(gone.get("type", ""))
+        if raw_t and raw_t != spec.type:
+            _forget(poll.SERVICE, poll.secret_key(raw_t, host, port))
+    elif gone_kind == "bambu_lan":
         _forget(cloud.SERVICE, lan_key(str(gone.get("serial", ""))))
     elif not any(p.get("account") == gone.get("account") for p in printers):
         _forget(cloud.SERVICE, str(gone.get("account", "")))
     return {"message": f"Removed {gone.get('name', 'the printer')}.", "restart": True}
+
+
+def media_server_remove(path, args):
+    from .. import media_server as ms
+    from ..setup_cli import media_server_entries, save_media_servers
+
+    entries = media_server_entries(path)
+    i = _index(args, entries)
+    gone = entries.pop(i)
+    ms.set_secret(gone.get("url", ""), None)
+    save_media_servers(path, entries)
+    return {"message": f"Removed {gone.get('name', gone.get('url', 'the server'))}.", "restart": True}
 
 
 def open_terminal(path, args):
@@ -388,6 +534,9 @@ def game_add(path, args):
         row["title"] = title
     if procs:
         row["process"] = procs[0] if len(procs) == 1 else procs
+    match = _text(args, "match", required=False)
+    if match and not title:
+        row["match"] = match
     for key in ("image", "launch"):
         value = _text(args, key, required=False).strip('"').replace("\\", "/")
         if value:
@@ -424,9 +573,12 @@ def board_read(path, args):
         return {"available": False}
     text = sdk.read_text(encoding="utf-8") if sdk.is_file() else ""
     get = lambda k: read_kconfig(text, k)  # noqa: E731
+    is_f = get("HUB_FAHRENHEIT")
     return {"available": True, "built": sdk.is_file(), "ssid": get("HUB_WIFI_SSID") or "",
-            "has_password": bool(get("HUB_WIFI_PASSWORD")), "city": get("HUB_CITY") or "",
-            "fahrenheit": get("HUB_FAHRENHEIT") == "y", "h24": get("HUB_24H") == "y",
+            "has_password": bool(get("HUB_WIFI_PASSWORD")),
+            "city": (get("HUB_CITY") or "") if sdk.is_file() else "New York",
+            "fahrenheit": (is_f == "y") if is_f is not None else True,
+            "h24": get("HUB_24H") == "y",
             "screen_off_min": int(get("HUB_SCREEN_OFF_MIN") or 0)}
 
 
@@ -563,9 +715,11 @@ def flash_status(path, args):
 
 ACTIONS = {f.__name__: f for f in (
     secrets_status, steam_key_set, steam_key_remove, github_token_set, github_token_remove, hooks_install,
-    calendar_add_link, calendar_apple_list, calendar_apple_add, calendar_edit, calendar_remove,
-    printer_add, printer_remove, open_terminal, windows, game_add, game_remove,
+    codex_check, antigravity_check, antigravity_quota_check, antigravity_agy_terminal,
+    calendar_add_link, calendar_apple_list,
+    calendar_apple_add, calendar_edit, calendar_remove,
+    printer_add, printer_remove, media_server_remove, open_terminal, windows, game_add, game_remove,
     board_read, geocode, board_save, flash_start, flash_status)}
 # Actions that change config.toml (the page reloads its copy after them).
 WRITES = {"calendar_add_link", "calendar_apple_add", "calendar_edit", "calendar_remove", "printer_add",
-          "printer_remove", "game_add", "game_remove", "board_save"}
+          "printer_remove", "media_server_remove", "game_add", "game_remove", "board_save"}

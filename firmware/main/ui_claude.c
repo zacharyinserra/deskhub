@@ -1,5 +1,5 @@
-// AI agent usage (Claude Code or Codex, see g_claude.provider): plan limits
-// plus token totals from local transcripts, sent by the companion.
+// AI agent usage (Claude Code, Codex or Antigravity, see g_claude.provider):
+// plan limits plus token totals from local transcripts, sent by the companion.
 #include <stdio.h>
 #include <string.h>
 
@@ -17,6 +17,8 @@ hub_claude_t g_claude;
 // muted line ("as of ...", or what an estimate means).
 typedef struct {
     lv_obj_t *bar, *pct, *big, *sub, *reset;
+    lv_obj_t *pool_name[HUB_CLAUDE_POOLS], *pool_pct[HUB_CLAUDE_POOLS], *pool_bar[HUB_CLAUDE_POOLS];
+    int pool_count;
     int inner_h;
 } limit_card_t;
 
@@ -58,7 +60,9 @@ void ui_fmt_tokens(char *buf, size_t n, double t)
 void ui_fmt_countdown(char *buf, size_t n, time_t reset)
 {
     long s = (long)(reset - time(NULL));
-    if (s <= 0) {
+    if (reset == 0) {
+        buf[0] = 0;   // no reset time reported
+    } else if (s <= 0) {
         strlcpy(buf, "Resetting now", n);
     } else if (s >= 86400) {
         struct tm tm;
@@ -77,6 +81,11 @@ void ui_fmt_countdown(char *buf, size_t n, time_t reset)
 uint32_t ui_level_color(float pct)
 {
     return pct >= 80 ? COL_BAD : pct >= 50 ? COL_WARN : COL_GOOD;
+}
+
+uint32_t ui_remaining_color(float pct)
+{
+    return pct <= 20 ? COL_BAD : pct <= 50 ? COL_WARN : COL_GOOD;
 }
 
 static void make_limit_card(lv_obj_t *page, limit_card_t *c, int x, const char *title)
@@ -98,6 +107,21 @@ static void make_limit_card(lv_obj_t *page, limit_card_t *c, int x, const char *
     lv_obj_set_size(c->bar, inner, 8);
     lv_obj_set_pos(c->bar, 0, 62);
 
+    for (int i = 0; i < HUB_CLAUDE_POOLS; i++) {
+        c->pool_name[i] = ui_label(card, g_font_14, COL_MUTED, "");
+        lv_obj_set_width(c->pool_name[i], inner - 60);
+        lv_label_set_long_mode(c->pool_name[i], LV_LABEL_LONG_DOT);
+        c->pool_pct[i] = ui_label(card, g_font_16, COL_TEXT, "");
+        lv_obj_set_width(c->pool_pct[i], 56);
+        lv_obj_set_style_text_align(c->pool_pct[i], LV_TEXT_ALIGN_RIGHT, 0);
+        lv_obj_set_x(c->pool_pct[i], inner - 56);
+        c->pool_bar[i] = ui_bar(card, COL_GOOD);
+        lv_obj_set_size(c->pool_bar[i], inner, 6);
+        lv_obj_add_flag(c->pool_name[i], LV_OBJ_FLAG_HIDDEN);
+        lv_obj_add_flag(c->pool_pct[i], LV_OBJ_FLAG_HIDDEN);
+        lv_obj_add_flag(c->pool_bar[i], LV_OBJ_FLAG_HIDDEN);
+    }
+
     c->reset = ui_label(card, g_font_16, COL_TEXT, "");
     lv_obj_set_width(c->reset, inner);
     lv_label_set_long_mode(c->reset, LV_LABEL_LONG_DOT);
@@ -113,21 +137,55 @@ static void make_limit_card(lv_obj_t *page, limit_card_t *c, int x, const char *
 static void place_limit(limit_card_t *c)
 {
     const int cap_h = lv_font_get_line_height(g_font_14), pct_h = lv_font_get_line_height(g_font_28);
-    const int reset_h = lv_font_get_line_height(g_font_16), sub_h = lv_font_get_line_height(g_font_14);
+    const int sub_h = lv_font_get_line_height(g_font_14);
     bool has_sub = lv_label_get_text(c->sub)[0] != 0;
+    // Pool rows show their own resets, so with no reset line their space goes to the rows.
+    const int reset_h = c->pool_count > 0 && lv_label_get_text(c->reset)[0] == 0 ? 0 : lv_font_get_line_height(g_font_16);
     int sub_y = c->inner_h - sub_h;
     int reset_y = has_sub ? sub_y - reset_h : c->inner_h - reset_h;
-    int block = pct_h + 6 + 8;   // percentage, gap, bar
-    int top = cap_h + (reset_y - cap_h - block) / 2;
-    lv_obj_set_y(c->pct, top);
-    lv_obj_set_y(c->big, top);
-    lv_obj_set_y(c->bar, top + pct_h + 6);
+    if (c->pool_count > 0) {
+        const int row_h = 24;   // label + 6px bar
+        int span = reset_y - cap_h;
+        if (c->pool_count == 1) {
+            int y = cap_h + (span - row_h) / 2;
+            lv_obj_set_pos(c->pool_name[0], 0, y + 1);
+            lv_obj_set_y(c->pool_pct[0], y);
+            lv_obj_set_pos(c->pool_bar[0], 0, y + 18);
+        } else {
+            int pitch = UI_COMPACT ? 30 : 34;
+            int y0 = cap_h + (span - (pitch + row_h)) / 2;
+            if (y0 < cap_h + 2) y0 = cap_h + 2;
+            for (int i = 0; i < c->pool_count; i++) {
+                int y = y0 + i * pitch;
+                lv_obj_set_pos(c->pool_name[i], 0, y + 1);
+                lv_obj_set_y(c->pool_pct[i], y);
+                lv_obj_set_pos(c->pool_bar[i], 0, y + 18);
+            }
+        }
+    } else {
+        int block = pct_h + 6 + 8;   // percentage, gap, bar
+        int top = cap_h + (reset_y - cap_h - block) / 2;
+        lv_obj_set_y(c->pct, top);
+        lv_obj_set_y(c->big, top);
+        lv_obj_set_y(c->bar, top + pct_h + 6);
+    }
     lv_obj_set_y(c->reset, reset_y);
     lv_obj_set_y(c->sub, sub_y);
 }
 
+static void hide_pools(limit_card_t *c)
+{
+    c->pool_count = 0;
+    for (int i = 0; i < HUB_CLAUDE_POOLS; i++) {
+        lv_obj_add_flag(c->pool_name[i], LV_OBJ_FLAG_HIDDEN);
+        lv_obj_add_flag(c->pool_pct[i], LV_OBJ_FLAG_HIDDEN);
+        lv_obj_add_flag(c->pool_bar[i], LV_OBJ_FLAG_HIDDEN);
+    }
+}
+
 static void show_bar(limit_card_t *c, bool on)
 {
+    hide_pools(c);
     if (on) {
         lv_obj_remove_flag(c->bar, LV_OBJ_FLAG_HIDDEN);
         lv_obj_remove_flag(c->pct, LV_OBJ_FLAG_HIDDEN);
@@ -139,10 +197,51 @@ static void show_bar(limit_card_t *c, bool on)
     }
 }
 
-static void set_limit(limit_card_t *c, float pct)
+// Short form for a pool row's label ("3h 10m"); empty when no reset was reported.
+static void fmt_pool_reset(char *buf, size_t n, time_t reset)
+{
+    long s = (long)(reset - time(NULL));
+    if (reset == 0) buf[0] = 0;
+    else if (s <= 0) strlcpy(buf, "now", n);
+    else if (s >= 86400) snprintf(buf, n, "%ldd %ldh", s / 86400, (s / 3600) % 24);
+    else if (s >= 3600) snprintf(buf, n, "%ldh %02ldm", s / 3600, (s / 60) % 60);
+    else snprintf(buf, n, "%ldm", (s + 59) / 60);
+}
+
+static void set_pools(limit_card_t *c, const hub_quota_pool_t *pools, int count)
+{
+    char buf[12], name[32], when[16];
+    lv_obj_add_flag(c->bar, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_add_flag(c->pct, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_add_flag(c->big, LV_OBJ_FLAG_HIDDEN);
+    c->pool_count = count;
+    for (int i = 0; i < HUB_CLAUDE_POOLS; i++) {
+        if (i < count) {
+            uint32_t col = ui_remaining_color(pools[i].pct);
+            fmt_pool_reset(when, sizeof(when), pools[i].reset);
+            if (when[0]) snprintf(name, sizeof(name), "%s · %s", pools[i].name, when);
+            else strlcpy(name, pools[i].name, sizeof(name));
+            lv_label_set_text(c->pool_name[i], name);
+            snprintf(buf, sizeof(buf), "%d%%", (int)(pools[i].pct + 0.5f));
+            lv_label_set_text(c->pool_pct[i], buf);
+            lv_obj_set_style_text_color(c->pool_pct[i], lv_color_hex(col), 0);
+            lv_bar_set_value(c->pool_bar[i], (int)(pools[i].pct + 0.5f), LV_ANIM_ON);
+            ui_bar_set_color(c->pool_bar[i], col);
+            lv_obj_remove_flag(c->pool_name[i], LV_OBJ_FLAG_HIDDEN);
+            lv_obj_remove_flag(c->pool_pct[i], LV_OBJ_FLAG_HIDDEN);
+            lv_obj_remove_flag(c->pool_bar[i], LV_OBJ_FLAG_HIDDEN);
+        } else {
+            lv_obj_add_flag(c->pool_name[i], LV_OBJ_FLAG_HIDDEN);
+            lv_obj_add_flag(c->pool_pct[i], LV_OBJ_FLAG_HIDDEN);
+            lv_obj_add_flag(c->pool_bar[i], LV_OBJ_FLAG_HIDDEN);
+        }
+    }
+}
+
+static void set_limit(limit_card_t *c, float pct, bool remaining)
 {
     char buf[12];
-    uint32_t color = ui_level_color(pct);
+    uint32_t color = remaining ? ui_remaining_color(pct) : ui_level_color(pct);
     show_bar(c, true);
     lv_bar_set_value(c->bar, (int)(pct + 0.5f), LV_ANIM_ON);
     ui_bar_set_color(c->bar, color);
@@ -244,21 +343,25 @@ static void refresh_limits(void)
     const hub_claude_t *c = &g_claude;
     char buf[48], tok[16];
 
-    if (!c->has_5h && c->has_7d && strcmp(c->provider, "codex") == 0) {
+    if (c->pool_5h_count > 0) {
+        set_pools(&s_5h, c->pools_5h, c->pool_5h_count);
+        set_asof(s_5h.sub, c->limits_updated);
+        lv_label_set_text(s_5h.reset, "");   // each pool row carries its own reset
+    } else if (!c->has_5h && c->has_7d && strcmp(c->provider, "codex") == 0) {
         // Some Codex plans only have a weekly limit.
         show_bar(&s_5h, false);
         lv_label_set_text(s_5h.big, "--");
         lv_label_set_text(s_5h.sub, "This plan has no 5-hour limit");
         lv_label_set_text(s_5h.reset, "");
     } else if (c->has_5h) {
-        set_limit(&s_5h, c->pct_5h);
+        set_limit(&s_5h, c->pct_5h, c->limits_remaining);
         set_asof(s_5h.sub, c->limits_updated);
         ui_fmt_countdown(buf, sizeof(buf), c->reset_5h);
         lv_label_set_text(s_5h.reset, buf);
     } else if (c->has_7d && !ui_limits_stale(c->limits_updated)) {
         // The 5-hour window expired; a new one starts at the next prompt. Only
         // said from a recent reading: an old one can't know about prompts since.
-        set_limit(&s_5h, 0);
+        set_limit(&s_5h, c->limits_remaining ? 100 : 0, c->limits_remaining);
         lv_label_set_text(s_5h.sub, "");
         lv_label_set_text(s_5h.reset, "Starts with next prompt");
     } else {
@@ -278,11 +381,22 @@ static void refresh_limits(void)
         }
     }
 
-    if (c->has_7d) {
-        set_limit(&s_7d, c->pct_7d);
+    if (c->pool_7d_count > 0) {
+        set_pools(&s_7d, c->pools_7d, c->pool_7d_count);
+        set_asof(s_7d.sub, c->limits_updated);
+        lv_label_set_text(s_7d.reset, "");
+    } else if (c->has_7d) {
+        set_limit(&s_7d, c->pct_7d, c->limits_remaining);
         set_asof(s_7d.sub, c->limits_updated);
         ui_fmt_countdown(buf, sizeof(buf), c->reset_7d);
         lv_label_set_text(s_7d.reset, buf);
+    } else if (c->valid && strcmp(c->provider, "antigravity") == 0) {
+        // agy can answer with only 5-hour pools; then it works and just has no weekly figure.
+        bool agy_ok = c->has_5h || c->pool_5h_count > 0;
+        show_bar(&s_7d, false);
+        lv_label_set_text(s_7d.big, "--");
+        lv_label_set_text(s_7d.reset, agy_ok ? "No weekly quota reported" : "Quota needs agy CLI");
+        lv_label_set_text(s_7d.sub, agy_ok ? "" : "Install & sign in under Settings");
     } else {
         show_bar(&s_7d, false);
         lv_label_set_text(s_7d.big, "--");

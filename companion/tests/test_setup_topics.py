@@ -38,7 +38,8 @@ def run(argv, answers):
 
 
 check(s.topic_name("Calendars") == "calendar" and s.topic_name("grid") == "home"
-      and s.topic_name("ai") == "claude" and s.topic_name("radio") is None, "names and aliases")
+      and s.topic_name("ai") == "ai" and s.topic_name("claude") == "ai"
+      and s.topic_name("codex") == "ai" and s.topic_name("radio") is None, "names and aliases")
 
 with tempfile.TemporaryDirectory() as d:
     d = pathlib.Path(d)
@@ -89,12 +90,30 @@ with tempfile.TemporaryDirectory() as d:
     def cfg():
         return tomlkit.parse(config.read_text(encoding="utf-8")).unwrap()
 
-    # Firmware topics on their own: the clock and the screen timeout.
+    # Firmware topic on its own: the clock; screen timeout now lives in config.toml.
     run(["time", *base], ["n", "n"])
     check("# CONFIG_HUB_24H is not set" in sdk.read_text(encoding="utf-8"), "clock topic: back to 12-hour")
-    out, _ = run(["screen", *base], ["abc", "15", "n"])
-    check("CONFIG_HUB_SCREEN_OFF_MIN=15" in sdk.read_text(encoding="utf-8") and "Build and flash" in out,
-          "screen timeout saved, flash offered")
+    out, _ = run(["screen", *base], ["abc", "15"])
+    check(cfg()["display"]["screen_off_minutes"] == 15 and "Restart the companion" in out,
+          "screen timeout saved to config.toml")
+
+    # Focused AI aliases: deskhub-setup codex / antigravity skip Claude hook prompts.
+    run(["codex", *base], ["codex", "C:/cx"])
+    check(cfg()["ai"]["agent"] == "codex"
+          and cfg()["codex"] == {"home": "C:/cx"},
+          f"codex topic saved: {cfg().get('codex')}")
+
+    import deskhub.antigravity_live as ag_live
+    real_find = ag_live.find_agy
+    ag_live.find_agy = lambda configured="": None
+    try:
+        out, _ = run(["antigravity", *base], ["antigravity", "y", "C:/ag", "n"])
+    finally:
+        ag_live.find_agy = real_find
+    check(cfg()["ai"]["agent"] == "antigravity"
+          and cfg()["antigravity"] == {"live_limits": True, "home": "C:/ag"}
+          and "Install `agy`" in out,
+          f"antigravity CLI topic saved: {cfg().get('antigravity')}")
 
     # The board's address, checked (no network in tests).
     import httpx
@@ -138,6 +157,6 @@ with tempfile.TemporaryDirectory() as d:
     # Every topic has a step behind it.
     for name in s.TOPICS:
         check(name in s.FIRMWARE_TOPICS or name in ("calendar", "printer", "media", "games", "steam", "hub", "shortcuts",
-              "pages", "home", "display", "internet", "github", "claude", "alerts", "flash", "startup"), f"{name} runs")
+              "pages", "home", "display", "screen", "internet", "github", "ai", "alerts", "flash", "startup"), f"{name} runs")
 
 print("\nPROBLEMS:" if problems else "\nOK", problems if problems else "")

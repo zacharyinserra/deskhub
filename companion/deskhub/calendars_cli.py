@@ -28,7 +28,7 @@ def ask(prompt: str, default: str = "") -> str:
 
 def ask_color(default: str) -> str:
     while True:
-        value = ask("Colour as #rrggbb", default)
+        value = ask("Color as #rrggbb", default)
         if _HEX.fullmatch(value):
             return value.lower()
         print("  Use six hex digits, for example #4285f4.")
@@ -185,6 +185,8 @@ def cmd_remove(path):
     feed = feeds[int(n) - 1]
     username = feed.get("username") if str(feed.get("type", "")).lower() == "caldav" else None
     del feeds[int(n) - 1]
+    if not feeds and "calendar" in doc and "feeds" in doc["calendar"]:
+        del doc["calendar"]["feeds"]
     write(path, doc)
     print("Removed.")
     still_used = any(f.get("username") == username for f in feeds)

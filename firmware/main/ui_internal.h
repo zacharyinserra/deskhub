@@ -101,7 +101,7 @@ lv_font_t *ui_clock_font(int px, lv_font_t **old);
 lv_font_t *ui_date_font(int px, lv_font_t **old);   // NULL if the font could not be made
 lv_font_t *ui_header_font(void);
 const lv_image_dsc_t *ui_agent_logo(int size);  // 24 or 32 px, for the agent in g_claude
-const char *ui_agent_name(void);                // "Claude Code" / "Codex"
+const char *ui_agent_name(void);                // "Claude Code" / "Codex" / "Antigravity"
 uint32_t ui_agent_color(void);                  // brand accent for charts and badges
 
 extern hub_claude_t g_claude;
@@ -111,6 +111,7 @@ void claude_tick(void);
 void home_refresh_claude(void);
 void ui_fmt_tokens(char *buf, size_t n, double t);      // "1.2M"
 void ui_fmt_countdown(char *buf, size_t n, time_t reset); // "Resets in 2h 14m"
+uint32_t ui_remaining_color(float pct);                 // green >50%, amber 20-50%, red <=20%
 // Plan limits measured more than 10 minutes ago are old: they can be well off.
 bool ui_limits_stale(time_t updated);
 void ui_fmt_asof(char *buf, size_t n, time_t updated);    // "as of 3:05 PM" / "as of Mon"

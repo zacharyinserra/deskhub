@@ -17,6 +17,7 @@ from concurrent.futures import ThreadPoolExecutor
 import websockets
 
 from . import audio_state
+from .antigravity_usage import AntigravityUsage, antigravity_installed
 from .calendar_feed import fetch_events
 from .claude_alerts import ClaudeAlerts
 from .claude_usage import ClaudeUsage
@@ -83,19 +84,18 @@ def find_config(arg: str | None) -> pathlib.Path:
     sys.exit("config.toml not found. Copy config.example.toml to config.toml and edit it.")
 
 
-def pick_ai(agent: str, claude: dict | None, codex: dict | None) -> dict:
+def pick_ai(agent: str, claude: dict | None, codex: dict | None, antigravity: dict | None = None) -> dict:
     """The AI page message. "auto" shows whichever agent was active last (Claude on a tie)."""
-    if agent == "codex" and codex is not None:
-        provider = "codex"
-    elif agent == "auto" and codex is not None and claude is not None \
-            and codex.get("last_active", 0) > claude.get("last_active", 0):
-        provider = "codex"
-    elif claude is not None:
-        provider = "claude"
+    snaps = {"claude": claude, "codex": codex, "antigravity": antigravity}
+    if agent in snaps and snaps[agent] is not None:
+        provider = agent
     else:
-        provider = "codex"
-    snap = codex if provider == "codex" else claude
-    return {**snap, "type": "ai", "provider": provider}
+        available = [(name, snap) for name, snap in snaps.items() if snap is not None]
+        if not available:
+            return {"type": "ai", "provider": "claude", "limits": {}, "today": {"tokens": 0, "output": 0, "messages": 0},
+                    "block": {"active": False}, "last_hour": 0, "days": [0] * 7, "models": [], "last_active": 0}
+        provider, _ = max(available, key=lambda kv: kv[1].get("last_active", 0))
+    return {**snaps[provider], "type": "ai", "provider": provider}
 
 
 def _steam_key(msg: dict) -> dict:
@@ -115,12 +115,13 @@ class Companion:
         self.stats = Stats()
         self.media = Media()
         self.servers = None     # Plex / Jellyfin: their own section on the Media page
-        if cfg.get("media_servers"):
-            from .media_server import MediaServers, build_servers
+        if cfg.get("media_servers") or (cfg.get("media") or {}).get("servers"):
+            from .media_server import MediaServers, build_servers, configured_media
 
-            servers = build_servers(cfg["media_servers"])
+            srv_entries, srv_users = configured_media(cfg)
+            servers = build_servers(srv_entries)
             if servers:
-                self.servers = MediaServers(servers, cfg.get("media", {}).get("server_users"))
+                self.servers = MediaServers(servers, srv_users)
                 log.info("media servers: %s", ", ".join(f"{s.name} ({s.url})" for s in servers))
         self.tiles = load_tiles(cfg)
         self.tiles_loop_on = False
@@ -128,19 +129,8 @@ class Companion:
         self.audio_pool = ThreadPoolExecutor(1, thread_name_prefix="audio", initializer=audio_state.com_thread)
         self.lit_msg = None
         self.events: list[dict] = []
-        live = None
-        if cfg.get("claude", {}).get("live_limits"):
-            from .claude_live import LiveLimits
-            live = LiveLimits()
-            log.info("live Claude limits enabled")
-        self.agent = cfg.get("ai", {}).get("agent", "auto")
-        if self.agent not in ("auto", "claude", "codex"):
-            log.warning("[ai] agent = %r is not auto, claude or codex; using auto", self.agent)
-            self.agent = "auto"
-        self.claude = ClaudeUsage(live=live) if self.agent != "codex" else None
-        self.codex = CodexUsage() if self.agent == "codex" or (
-            self.agent == "auto" and codex_home().is_dir()) else None
         self.claude_msg = None
+        self._init_ai(cfg)
         ccfg = cfg.get("claude", {})
         self.alerts = (ClaudeAlerts(idle_after=float(ccfg.get("idle_alert_seconds", 30)))
                        if ccfg.get("alerts", True) else None)
@@ -158,9 +148,7 @@ class Companion:
         self.steam = (Steam(custom=custom, use_steam=use_steam, web=web)
                       if use_steam or custom.games else None)
         self.steam_msg = None
-        icfg = cfg.get("internet", {})
-        self.net = (NetStats(show_ip=bool(icfg.get("show_ip", False)))
-                    if icfg.get("enabled", True) else None)
+        self.net = self._new_net(cfg)
         self.net_msg = None
         self.speedtest_at = -SPEEDTEST_MIN_GAP_S
         self.github = None
@@ -247,10 +235,37 @@ class Companion:
                 log.warning("media server poll failed: %s", e)
             await asyncio.sleep(self.servers.interval())
 
+    def _init_ai(self, cfg: dict):
+        live = None
+        if cfg.get("claude", {}).get("live_limits", True):
+            from .claude_live import LiveLimits
+            live = LiveLimits()
+            log.info("live Claude limits enabled")
+        self.agent = cfg.get("ai", {}).get("agent", "auto")
+        if self.agent not in ("auto", "claude", "codex", "antigravity"):
+            log.warning("[ai] agent = %r is not auto, claude, codex or antigravity; using auto", self.agent)
+            self.agent = "auto"
+        self.claude = ClaudeUsage(live=live) if self.agent in ("auto", "claude") else None
+        codex_cfg = cfg.get("codex", {})
+        c_home = codex_home(codex_cfg.get("home", ""))
+        self.codex = CodexUsage(c_home) if self.agent == "codex" or (
+            self.agent == "auto" and c_home.is_dir()) else None
+        ag_cfg = cfg.get("antigravity", {})
+        ag_home = str(ag_cfg.get("home", ""))
+        if self.agent == "antigravity" or (self.agent == "auto" and antigravity_installed(ag_home)):
+            ag_live = None
+            if ag_cfg.get("live_limits", True):
+                from .antigravity_live import AntigravityLive
+                ag_live = AntigravityLive()
+            self.antigravity = AntigravityUsage(ag_home, live=ag_live)
+        else:
+            self.antigravity = None
+
     def ai_snapshot(self) -> dict:
         claude = self.claude.snapshot() if self.claude else None
         codex = self.codex.snapshot() if self.codex else None
-        return pick_ai(self.agent, claude, codex)
+        antigravity = self.antigravity.snapshot() if self.antigravity else None
+        return pick_ai(self.agent, claude, codex, antigravity)
 
     async def tiles_loop(self):
         """Light up toggle tiles (mic and speaker mute) to match Windows."""
@@ -341,6 +356,19 @@ class Companion:
                 log.warning("steam poll failed: %s", e)
             await asyncio.sleep(STEAM_TICK_S)
 
+    @staticmethod
+    def _new_net(cfg: dict):
+        icfg = cfg.get("internet", {})
+        net_shown = "internet" in enabled_pages(cfg) or any(g["widget"] == "internet" for g in home_grid(cfg))
+        return (NetStats(show_ip=bool(icfg.get("show_ip", False)))
+                if icfg.get("enabled", True) and net_shown else None)
+
+    def _start_net(self):
+        asyncio.create_task(self.net_loop())
+        hours = float(self.cfg.get("internet", {}).get("speedtest_hours", 0))
+        if hours > 0:
+            asyncio.create_task(self.speedtest_schedule(hours))
+
     async def net_loop(self):
         while True:
             try:
@@ -385,8 +413,8 @@ class Companion:
     # ---- settings page ----------------------------------------------------
 
     async def reload(self, cfg: dict, changed: list[str]) -> list[str]:
-        """Take new settings from the settings page: pages, Home, tiles and the screen
-        go to the board now. Returns notes on what still needs a restart."""
+        """Take new settings from the settings page: pages, Home, tiles, display and
+        hot-reloadable options go to the board now. Returns notes on what needs a restart."""
         old = self.cfg
         self.cfg = cfg
         notes = []
@@ -398,11 +426,18 @@ class Companion:
                 if self.tiles_loop_on:
                     await self.refresh_lit()
                 else:
-                    notes.append("Restart the companion for tiles that light up to follow Windows.")
-        if "pages" in changed or "display" in changed:
+                    notes.append("Restart the companion for shortcut buttons that light up to follow Windows.")
+        net_enabled_changed = ("services" in changed and
+                               bool((cfg.get("internet") or {}).get("enabled", True)) !=
+                               bool((old.get("internet") or {}).get("enabled", True)))
+        if "pages" in changed or "display" in changed or net_enabled_changed:
             await self.send(layout_message(cfg))
-        if "home" in changed or "pages" in changed:
+        if "home" in changed or "pages" in changed or net_enabled_changed:
             await self.send(home_message(cfg))
+        if self.net is None and ("pages" in changed or "home" in changed or "services" in changed):
+            self.net = self._new_net(cfg)
+            if self.net:
+                self._start_net()
         if "pages" in changed:
             # Pages whose data comes from loops started at launch.
             added = set(enabled_pages(cfg)) - set(enabled_pages(old))
@@ -412,6 +447,39 @@ class Companion:
 
                 names = " and ".join(PAGE_LABELS[p] for p in needs)
                 notes.append(f"Restart the companion so {names} gets its data.")
+        if "services" in changed:
+            if (cfg.get("ai") != old.get("ai") or cfg.get("codex") != old.get("codex")
+                    or cfg.get("antigravity") != old.get("antigravity")
+                    or (cfg.get("claude") or {}).get("live_limits", True) != (old.get("claude") or {}).get("live_limits", True)):
+                self._init_ai(cfg)
+                self.claude_msg = await asyncio.to_thread(self.ai_snapshot)
+                await self.send(self.claude_msg)
+            old_cc, new_cc = old.get("claude") or {}, cfg.get("claude") or {}
+            if self.alerts and new_cc.get("alerts", True):
+                self.alerts.idle_after = float(new_cc.get("idle_alert_seconds", 30))
+            if int((cfg.get("calendar") or {}).get("days", 7)) != int((old.get("calendar") or {}).get("days", 7)):
+                feeds = (cfg.get("calendar") or {}).get("feeds", [])
+                days = int((cfg.get("calendar") or {}).get("days", 7))
+                self.events = await fetch_events(feeds, days)
+                await self.send(self.events_message())
+            if self.net:
+                self.net.show_ip = bool((cfg.get("internet") or {}).get("show_ip", False))
+            restart_reasons = []
+            if (cfg.get("hub") or {}).get("host", "deskhub.local") != (old.get("hub") or {}).get("host", "deskhub.local"):
+                restart_reasons.append("board address")
+            if bool(new_cc.get("alerts", True)) != bool(old_cc.get("alerts", True)):
+                restart_reasons.append("waiting alerts")
+            old_ic, new_ic = old.get("internet") or {}, cfg.get("internet") or {}
+            if (bool(new_ic.get("enabled", True)) != bool(old_ic.get("enabled", True))
+                    or float(new_ic.get("speedtest_hours", 0)) != float(old_ic.get("speedtest_hours", 0))):
+                restart_reasons.append("Internet")
+            if (bool((cfg.get("steam") or {}).get("enabled", True)) != bool((old.get("steam") or {}).get("enabled", True))
+                    or (cfg.get("game_presets") or {}) != (old.get("game_presets") or {})):
+                restart_reasons.append("games")
+            if (cfg.get("github") or {}).get("colors", "green") != (old.get("github") or {}).get("colors", "green"):
+                restart_reasons.append("GitHub colors")
+            if restart_reasons:
+                notes.append(f"Restart the companion to apply the new {', '.join(restart_reasons)} settings.")
         if "display" in changed and (pc_sleep_mode(cfg) == "none") != (pc_sleep_mode(old) == "none"):
             notes.append("Restart the companion for the new PC sleep setting.")
         return notes
@@ -530,10 +598,7 @@ class Companion:
         if self.github:
             asyncio.create_task(self.github_loop())
         if self.net:
-            asyncio.create_task(self.net_loop())
-            hours = float(self.cfg.get("internet", {}).get("speedtest_hours", 0))
-            if hours > 0:
-                asyncio.create_task(self.speedtest_schedule(hours))
+            self._start_net()
         delay = 2
         while True:
             try:

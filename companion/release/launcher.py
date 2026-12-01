@@ -9,6 +9,7 @@ starts helpers as `sys.executable -m deskhub.x ...` works unchanged:
     deskhub-cli.exe script.py [args]   # a script (the Claude Code bridges)
 """
 import importlib
+import pathlib
 import runpy
 import sys
 
@@ -19,7 +20,9 @@ TOOLS = {
     "calendars": "deskhub.calendars_cli",
     "printers": "deskhub.printers_cli",
     "games": "deskhub.games_cli",
+    "shortcuts": "deskhub.shortcuts_cli",
     "flash": "deskhub.flash_cli",
+    "startup": "deskhub.install_startup",
     "install": "deskhub.install_startup",
 }
 
@@ -33,8 +36,13 @@ def main():
     if args[:1] == ["-m"] and len(args) > 1:
         module, rest = args[1], args[2:]
     elif args and args[0].endswith(".py"):
-        sys.argv = args
-        runpy.run_path(args[0], run_name="__main__")
+        script = pathlib.Path(args[0])
+        if not script.is_file() and getattr(sys, "frozen", False):
+            bundled = pathlib.Path(getattr(sys, "_MEIPASS", "")) / script.name
+            if bundled.is_file():
+                script = bundled
+        sys.argv = [str(script), *args[1:]]
+        runpy.run_path(str(script), run_name="__main__")
         return
     else:
         module, rest = "deskhub", args

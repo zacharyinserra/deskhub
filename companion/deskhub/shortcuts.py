@@ -13,17 +13,22 @@ MAX_TILES = 16
 ACTIONS = {"keys", "run", "open", "media", "volume", "lock", "mic"}
 # Toggle tiles that light up on the board while their Windows state is on.
 STATES = {"mic_mute", "speaker_mute"}
+STATE_CHOICES = ("auto", "none", "mic_mute", "speaker_mute")
+_STATE_OFF = {"", "none", "off"}
 
 
 def tile_state(t: dict) -> str:
-    """Which Windows state a tile shows: set with `state`, else guessed from what
-    the tile does (the system mute tile, the mic action, a microphone icon).
-    `state = ""` turns it off."""
+    """Which Windows state a tile shows: set with `state` ("auto", "none", "mic_mute"
+    or "speaker_mute"; "" and "off" also turn it off), else guessed from what the tile
+    does (the system mute tile, the mic action, a microphone icon)."""
     if "state" in t:
-        st = str(t["state"])
-        if st and st not in STATES:
-            log.warning("tile %r: unknown state %r", t.get("label"), st)
-        return st if st in STATES else ""
+        st = str(t["state"]).strip().lower()
+        if st in _STATE_OFF:
+            return ""
+        if st != "auto":
+            if st not in STATES:
+                log.warning("shortcut %r: unknown state %r", t.get("label"), t["state"])
+            return st if st in STATES else ""
     action, target, icon = t.get("action", ""), str(t.get("target", "")), str(t.get("icon", ""))
     if action == "volume" and target == "mute":
         return "speaker_mute"
@@ -32,9 +37,15 @@ def tile_state(t: dict) -> str:
     return ""
 
 
+def raw_tiles(cfg: dict) -> list[dict]:
+    """Shortcut entries from [[shortcuts]] (falling back to legacy [[tiles]])."""
+    items = cfg.get("shortcuts") if "shortcuts" in cfg else cfg.get("tiles", [])
+    return [t for t in (items or []) if isinstance(t, dict)]
+
+
 def load_tiles(cfg: dict) -> list[dict]:
     tiles = []
-    for t in cfg.get("tiles", [])[:MAX_TILES]:
+    for t in raw_tiles(cfg)[:MAX_TILES]:
         action = t.get("action", "")
         if action not in ACTIONS:
             log.warning("tile %r: unknown action %r", t.get("label"), action)

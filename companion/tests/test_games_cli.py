@@ -55,12 +55,13 @@ check(cfg.get("games") == [{"name": "GT: New Horizons", "title": "GT: New Horizo
                             "process": ["java.exe", "javaw.exe"], "image": "C:/pics/gtnh.png"}],
       f"game written: {cfg.get('games')}")
 check("games" in cfg["pages"]["enabled"], f"Games page turned on: {cfg['pages']}")
-check("# Shortcut tiles" in conf.read_text(encoding="utf-8"), "comments kept")
+check("# Shortcut buttons" in conf.read_text(encoding="utf-8"), "comments kept")
 
-# Typed by hand.
-run(["0", "Retro", "retroarch.exe", "", "", r"C:\RetroArch\retroarch.exe"], g.cmd_add, conf, fake_windows)
+# Typed by hand (including optional command-line match).
+run(["0", "Retro", "retroarch.exe", "", "snes", "", r"C:\RetroArch\retroarch.exe"], g.cmd_add, conf, fake_windows)
 cfg = tomllib.loads(conf.read_text(encoding="utf-8"))
-check(cfg["games"][1] == {"name": "Retro", "process": "retroarch.exe", "launch": "C:/RetroArch/retroarch.exe"},
+check(cfg["games"][1] == {"name": "Retro", "process": "retroarch.exe", "match": "snes",
+                          "launch": "C:/RetroArch/retroarch.exe"},
       f"manual entry: {cfg['games'][1]}")
 
 # Duplicates refused; remove works and drops the empty list.

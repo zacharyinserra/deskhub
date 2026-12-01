@@ -456,6 +456,15 @@ def describe(info: dict | None) -> str:
     return ", ".join(plural(counts[k], k) for k in ("movies", "shows", "episodes", "songs") if counts.get(k))
 
 
+def configured_media(cfg: dict) -> tuple[list[dict], list[str] | None]:
+    """Server entries and optional user filter from [media] / [[media.servers]]
+    (falling back to legacy [[media_servers]] and [media] server_users)."""
+    media = cfg.get("media") if isinstance(cfg.get("media"), dict) else {}
+    entries = media.get("servers") if "servers" in media else cfg.get("media_servers")
+    users = media.get("users") if "users" in media else media.get("server_users")
+    return [dict(e) for e in (entries or []) if isinstance(e, dict)], users
+
+
 def build_servers(entries: list[dict]) -> list:
     servers = []
     for e in entries or []:

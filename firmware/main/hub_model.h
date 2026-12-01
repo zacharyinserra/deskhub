@@ -69,14 +69,24 @@ typedef struct {
 
 #define HUB_CLAUDE_DAYS 7
 #define HUB_CLAUDE_MODELS 4
+#define HUB_CLAUDE_POOLS 2
+typedef struct {
+    char name[16];      // "Gemini" or "Claude/GPT"
+    float pct;
+    time_t reset;
+} hub_quota_pool_t;
+
 typedef struct {
     bool valid;
-    char provider[12];   // "claude" or "codex"
-    // Plan limits, from Claude Code's status line (Pro/Max only).
+    char provider[16];   // "claude", "codex" or "antigravity"
+    // Plan limits, from Claude Code's status line (Pro/Max only) or Antigravity `agy /usage`.
     bool has_5h, has_7d;
+    bool limits_remaining;          // true: pct counts down from 100% remaining (Antigravity)
     float pct_5h, pct_7d;
     time_t reset_5h, reset_7d;
-    time_t limits_updated;          // when Claude Code last reported them
+    time_t limits_updated;          // when limits were last measured
+    int pool_5h_count, pool_7d_count;
+    hub_quota_pool_t pools_5h[HUB_CLAUDE_POOLS], pools_7d[HUB_CLAUDE_POOLS];
     // Local estimate of the current five-hour window, from transcripts.
     bool block_active;
     time_t block_reset;

@@ -504,7 +504,7 @@ def _host_name() -> str:
 
 
 class SnapmakerSacpWorker(PollingWorker):
-    type = "snapmaker-sacp"
+    type = "snapmaker_sacp"
     default_port = DEFAULT_PORT
     default_model = DEFAULT_MODEL
 
@@ -735,7 +735,7 @@ def probe(entry: dict, secret: str | None = None, timeout: float = 5, wait: floa
 
 
 SPEC = BackendSpec(
-    type="snapmaker-sacp",
+    type="snapmaker_sacp",
     menu="Snapmaker J1 / J1s / Artisan",
     intro="""Snapmaker J1, J1s or Artisan
   Reads the printer over its Wi-Fi connection (port 8888), the way Snapmaker Luban does. Turn on

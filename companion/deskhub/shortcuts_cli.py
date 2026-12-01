@@ -1,10 +1,12 @@
 """Shortcut buttons for the board's Shortcuts page: list, add, change, move and remove.
 
+    uv run deskhub-shortcuts [--config path/to/config.toml] [list|add|change|move|remove]
     uv run deskhub-setup shortcuts
 
-Edits the [[tiles]] blocks in config.toml, keeping their order and any comments.
-Restart the companion afterwards to send the new buttons to the board.
+Edits the [[shortcuts]] (or legacy [[tiles]]) blocks in config.toml, keeping their
+order and any comments. Restart the companion afterwards to send the new buttons.
 """
+import argparse
 import pathlib
 import re
 import textwrap
@@ -53,9 +55,10 @@ def ask(prompt: str, default: str = "") -> str:
 
 def _load(path: pathlib.Path):
     doc = tomlkit.parse(path.read_text(encoding="utf-8"))
-    if "tiles" not in doc:
-        doc["tiles"] = tomlkit.aot()
-    return doc, doc["tiles"]
+    key = "shortcuts" if "shortcuts" in doc else "tiles" if "tiles" in doc else "shortcuts"
+    if key not in doc:
+        doc[key] = tomlkit.aot()
+    return doc, doc[key], key
 
 
 def _save(path: pathlib.Path, doc):
@@ -98,7 +101,7 @@ def ask_icon(default: str) -> str:
 
 def ask_color(default: str) -> str:
     while True:
-        value = ask("Colour as #rrggbb", default)
+        value = ask("Color as #rrggbb", default)
         if _HEX.fullmatch(value):
             return value.lower()
         print("  Use six hex digits, for example #3a4256.")
@@ -145,19 +148,24 @@ def ask_tile(old=None) -> dict:
                     else DEFAULT_ICON.get(f"{action}:{target}", DEFAULT_ICON.get(action, "apps")))
     icon = ask_icon(icon_default)
     color = ask_color(str(old.get("color", DEFAULT_COLOR)))
-    return {"label": label, "icon": icon, "color": color, "action": action, "target": target}
+    out = {"label": label, "icon": icon, "color": color, "action": action}
+    if prompt is not None or choices is not None:
+        out["target"] = target
+    return out
 
 
 def _table(values: dict, keep=None):
-    """A [[tiles]] table with these values; extra keys from `keep` (like state) stay."""
+    """A [[shortcuts]] table with these values; extra keys from `keep` (like state) stay."""
     t = keep if keep is not None else tomlkit.table()
+    if "target" not in values and "target" in t:
+        del t["target"]
     for k, v in values.items():
         t[k] = v
     return t
 
 
 def add(path: pathlib.Path):
-    doc, tiles = _load(path)
+    doc, tiles, _ = _load(path)
     if len(tiles) >= MAX_TILES:
         print(f"  The board shows at most {MAX_TILES} buttons; remove one first.")
         return
@@ -167,7 +175,7 @@ def add(path: pathlib.Path):
 
 
 def change(path: pathlib.Path):
-    doc, tiles = _load(path)
+    doc, tiles, _ = _load(path)
     i = _pick(tiles, "change")
     if i is None:
         return
@@ -177,7 +185,7 @@ def change(path: pathlib.Path):
 
 
 def move(path: pathlib.Path):
-    doc, tiles = _load(path)
+    doc, tiles, key = _load(path)
     i = _pick(tiles, "move")
     if i is None:
         return
@@ -189,13 +197,13 @@ def move(path: pathlib.Path):
     new = tomlkit.aot()
     for t in items:
         new.append(t)
-    doc["tiles"] = new
+    doc[key] = new
     _save(path, doc)
     print("  Moved.")
 
 
 def remove(path: pathlib.Path):
-    doc, tiles = _load(path)
+    doc, tiles, _ = _load(path)
     i = _pick(tiles, "remove")
     if i is None:
         return
@@ -205,9 +213,12 @@ def remove(path: pathlib.Path):
     print(f"  Removed {label}.")
 
 
+COMMANDS = {"list": lambda p: _list(_load(p)[1]), "add": add, "change": change, "move": move, "remove": remove}
+
+
 def menu(path: pathlib.Path):
-    """Interactive shortcut menu; used by `deskhub-setup shortcuts`."""
-    commands = [("List buttons", lambda p: _list(_load(p)[1])), ("Add a button", add),
+    """Interactive shortcut menu; used by `deskhub-shortcuts` and `deskhub-setup shortcuts`."""
+    commands = [("List buttons", COMMANDS["list"]), ("Add a button", add),
                 ("Change a button", change), ("Move a button", move), ("Remove a button", remove)]
     while True:
         print(f"\nShortcut buttons in {path}")
@@ -218,3 +229,21 @@ def menu(path: pathlib.Path):
             return
         if choice.isdigit() and 1 <= int(choice) <= len(commands):
             commands[int(choice) - 1][1](path)
+
+
+def main():
+    from .__main__ import find_config
+
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--config")
+    ap.add_argument("command", nargs="?", choices=list(COMMANDS))
+    args = ap.parse_args()
+    path = find_config(args.config)
+    if args.command:
+        COMMANDS[args.command](path)
+        return
+    menu(path)
+
+
+if __name__ == "__main__":
+    main()
