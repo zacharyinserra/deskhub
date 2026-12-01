@@ -10,6 +10,30 @@ Group bullets under Added, Changed, Fixed or Removed, written for people using t
 
 ## [Unreleased]
 
+### Added
+
+- Google Antigravity on the AI page and Home widget, next to Claude Code and Codex: tokens, models, 5-hour windows and 7-day history from the Antigravity app, IDE and CLI (counts only, never message contents), plus account-wide remaining quota and reset times for the Gemini and Claude/GPT pools from `agy /usage`. Needs new firmware.
+- The idle screen timeout (`[display] screen_off_minutes`) applies to the board right away from `deskhub-setup screen` or the settings page, without reflashing. Needs new firmware once.
+- `deskhub-shortcuts` and `deskhub-startup` commands (`deskhub-install` still works). `deskhub-games` can match a game by text in its command line.
+- Settings page: a status selector on shortcut tiles, a match field for games, folder checks for Codex and Antigravity, and adding and removing Plex and Jellyfin servers.
+
+### Changed
+
+- Live Claude limits are on by default, so the board shows 5-hour and weekly limits when you use Claude from the desktop app or an IDE. Set `[claude] live_limits = false` to turn them off.
+- `deskhub-setup ai` (was `claude`) asks which agent you use first, then only that agent's questions. `claude`, `codex` and `antigravity` still work as topics.
+- Config names are now consistent: the Home widget `ai` (was `claude`), `internet` for the page, widget and section, `screen_off` for the sleep and night styles, `[[shortcuts]]` (was `[[tiles]]`), `[media]` with `[[media.servers]]`, and printer types `bambu_lan`, `bambu_cloud` and `snapmaker_sacp`. The old names keep working, so existing `config.toml` files need no changes.
+- With `[internet] enabled = false`, the companion stops its background network checks.
+- The idle screen timeout moved to the settings page's Screen and night tab.
+- More settings apply without a restart (AI agent, alert delay, calendar days, Internet); the page says when a change needs one.
+
+### Fixed
+
+- `deskhub-flash` finds `config.toml` in the current folder.
+- The release build runs the Claude Code bridge scripts when they aren't next to it.
+- Removing a printer also removes its saved password under its old type name.
+- Adding the Internet page or widget from the settings page starts its checks right away instead of showing nothing.
+- Night hours and the screen timeout are range-checked on the board.
+
 ## [0.1.0] - 2026-11-30
 
 First release.
