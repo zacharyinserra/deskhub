@@ -104,6 +104,10 @@ def _steam_key(msg: dict) -> dict:
     return {**msg, "playing": {k: v for k, v in playing.items() if k != "session_s"} if playing else None}
 
 
+class TokenRefused(Exception):
+    """The hub closed the socket at hello, which is how it answers a wrong token."""
+
+
 class Companion:
     def __init__(self, cfg: dict):
         self.cfg = cfg
@@ -529,8 +533,12 @@ class Companion:
     async def session(self):
         async with websockets.connect(self.url, max_size=2**20, ping_interval=10,
                                       ping_timeout=10, open_timeout=10) as ws:
-            await ws.send(json.dumps({"type": "hello", "token": self.token}))
-            reply = json.loads(await asyncio.wait_for(ws.recv(), 10))
+            try:
+                await ws.send(json.dumps({"type": "hello", "token": self.token}))
+                reply = json.loads(await asyncio.wait_for(ws.recv(), 10))
+            except websockets.ConnectionClosed:
+                # The firmware answers a wrong token by closing the socket, with no reply.
+                raise TokenRefused() from None
             if reply.get("type") != "hello_ok":
                 raise RuntimeError(f"hub refused hello: {reply}")
             log.info("connected to hub (firmware %s)", reply.get("version", "?"))
@@ -600,15 +608,25 @@ class Companion:
         if self.net:
             self._start_net()
         delay = 2
+        refused = False     # the wrong-token warning is logged loudly once, then quietly
         while True:
+            looking = f"looking for {self.host}"
             try:
                 await self.session()
                 delay = 2
+            except TokenRefused:
+                unset = self.token in ("", "change-me")
+                log.log(logging.INFO if refused else logging.WARNING,
+                        "%s is there but turned the companion away: the token in config.toml %s. "
+                        "Run deskhub-setup, or copy the board's \"Companion token\" into [hub] token. Retrying in %ds",
+                        self.host, "was never set" if unset else "doesn't match the board's", delay)
+                refused = True
+                looking = f"{self.host} refused the token ({'not set' if unset else 'wrong'} in config.toml)"
             except (OSError, asyncio.TimeoutError, websockets.WebSocketException, RuntimeError) as e:
                 log.info("hub not reachable at %s (%s), retrying in %ds", self.url, e, delay)
             finally:
                 self.ws = None
-                self.status(False, f"looking for {self.host}")
+                self.status(False, looking)
             # A link that came up and later dropped (e.g. the hub rebooted) retries fast.
             if self.connected_once:
                 self.connected_once = False
