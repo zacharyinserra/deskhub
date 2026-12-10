@@ -23,7 +23,9 @@ datas += collect_data_files("tzdata")
 datas += collect_data_files("certifi")
 
 hiddenimports = (collect_submodules("deskhub") + collect_submodules("winrt")
-                 + collect_submodules("keyring.backends") + collect_submodules("recurring_ical_events"))
+                 + collect_submodules("keyring.backends") + collect_submodules("recurring_ical_events")
+                 # caldav loads its submodules by name on first use, which the analysis can't see.
+                 + collect_submodules("caldav", filter=lambda name: not name.startswith("caldav.testing")))
 
 a = Analysis(
     [str(HERE / "launcher.py")],
