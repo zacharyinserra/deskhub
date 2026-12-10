@@ -72,6 +72,9 @@ check(b"pythonw" in _lnk.read_bytes().lower() or "pythonw".encode("utf-16-le") i
 answers = iter(["n"])
 s.step_startup(conf)
 check(not _lnk.exists(), "login shortcut removed")
+# The release has no uv: its hints name deskhub-cli.exe.
+check(startup.command(frozen=False) == "uv run deskhub-startup", "source hint uses uv")
+check(startup.command(frozen=True) == "deskhub-cli startup", "release hint uses deskhub-cli")
 check(s.read_kconfig(out, "HUB_CITY") == "Charlotte", "city saved")
 check(s.read_kconfig(out, "HUB_LATITUDE", ).startswith("35.2"), "lat saved")
 check(s.read_kconfig(out, "HUB_TZ") == "EST5EDT,M3.2.0,M11.1.0", "tz saved")

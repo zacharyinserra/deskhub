@@ -32,6 +32,11 @@ def pythonw() -> pathlib.Path:
     return hidden_python()
 
 
+def command(frozen: bool = FROZEN) -> str:
+    """How to run this tool again: the release has no uv, only deskhub-cli.exe."""
+    return "deskhub-cli startup" if frozen else "uv run deskhub-startup"
+
+
 def installed() -> bool:
     return link_path().is_file()
 
@@ -72,10 +77,11 @@ def main():
               else "The companion wasn't set to start with Windows.")
         return
     if not pythonw().is_file():
-        sys.exit(f"pythonw.exe not found at {pythonw()}. Run `uv sync` in {COMPANION_DIR} first.")
+        sys.exit(f"{pythonw()} is missing. Install Desk Hub again." if FROZEN else
+                 f"pythonw.exe not found at {pythonw()}. Run `uv sync` in {COMPANION_DIR} first.")
     link = install(pathlib.Path(args.config) if args.config else None)
     print(f"Done: the companion starts hidden when you sign in ({link}).\n"
-          f"Its log is ~/.deskhub/companion.log. To undo: uv run deskhub-install --remove")
+          f"Its log is ~/.deskhub/companion.log. To undo: {command()} --remove")
 
 
 if __name__ == "__main__":
