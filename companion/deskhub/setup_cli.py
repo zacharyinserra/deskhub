@@ -1164,9 +1164,9 @@ def step_startup(config_path: pathlib.Path):
     if yes("Start the companion with Windows", True):
         try:
             startup.install(config_path)
-            print("Done. It starts at your next sign-in. Undo with: uv run deskhub-install --remove")
+            print(f"Done. It starts at your next sign-in. Undo with: {startup.command()} --remove")
         except Exception as e:
-            print(f"Couldn't add the login shortcut ({e}). Try: uv run deskhub-install")
+            print(f"Couldn't add the login shortcut ({e}). Try: {startup.command()}")
     elif was:
         startup.remove()
         print("Removed: it no longer starts with Windows.")
