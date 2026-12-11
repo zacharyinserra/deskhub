@@ -75,6 +75,22 @@ check(not _lnk.exists(), "login shortcut removed")
 # The release has no uv: its hints name deskhub-cli.exe.
 check(startup.command(frozen=False) == "uv run deskhub-startup", "source hint uses uv")
 check(startup.command(frozen=True) == "deskhub-cli startup", "release hint uses deskhub-cli")
+from deskhub import appdirs
+check(appdirs.tool_command("setup", frozen=False) == "uv run deskhub-setup", "source tool hint")
+check(appdirs.tool_command("setup", frozen=True) == "deskhub-cli setup", "release tool hint")
+check(appdirs.companion_command(frozen=False) == "uv run python -m deskhub", "source companion hint")
+check(appdirs.companion_command(frozen=True) == "deskhub.exe", "release companion hint")
+# The config a release writes on first use names commands the release has.
+import re
+import runpy
+_companion = pathlib.Path(__file__).parent.parent
+_example = (_companion / "config.example.toml").read_text(encoding="utf-8")
+_seeded = appdirs.release_commands(_example)
+check("uv run" in _example and "uv run" not in _seeded, "release config has no uv commands")
+_tools = runpy.run_path(str(_companion / "release" / "launcher.py"))["TOOLS"]
+_named = set(re.findall(r"deskhub-cli ([\w.]+)", _seeded))
+check(_named and _named <= set(_tools) | {"install_claude.py"}, f"release config names real tools: {_named - set(_tools)}")
+check(_seeded.count("\n") == _example.count("\n"), "release config keeps every line")
 check(s.read_kconfig(out, "HUB_CITY") == "Charlotte", "city saved")
 check(s.read_kconfig(out, "HUB_LATITUDE", ).startswith("35.2"), "lat saved")
 check(s.read_kconfig(out, "HUB_TZ") == "EST5EDT,M3.2.0,M11.1.0", "tz saved")

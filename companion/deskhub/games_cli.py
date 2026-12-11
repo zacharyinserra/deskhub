@@ -14,6 +14,7 @@ import psutil
 import tomlkit
 
 from .__main__ import find_config
+from .appdirs import tool_command
 from .calendars_cli import ask, load, write
 from .custom_games import _window_titles
 
@@ -89,7 +90,7 @@ def cmd_list(path: pathlib.Path):
     doc = load(path)
     games = doc.get("games") or []
     if not games:
-        print("No custom games yet. Add one with `uv run deskhub-games add`.")
+        print(f"No custom games yet. Add one with `{tool_command('games')} add`.")
         return
     for i, g in enumerate(games, 1):
         print(f"  {i}. {describe(g)}")

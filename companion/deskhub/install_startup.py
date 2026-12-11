@@ -12,7 +12,7 @@ import pathlib
 import subprocess
 import sys
 
-from .appdirs import FROZEN, app_dir, default_config, hidden_python
+from .appdirs import FROZEN, app_dir, default_config, hidden_python, tool_command
 
 COMPANION_DIR = app_dir()
 LINK_NAME = "Desk Hub companion.lnk"
@@ -34,7 +34,7 @@ def pythonw() -> pathlib.Path:
 
 def command(frozen: bool = FROZEN) -> str:
     """How to run this tool again: the release has no uv, only deskhub-cli.exe."""
-    return "deskhub-cli startup" if frozen else "uv run deskhub-startup"
+    return tool_command("startup", frozen)
 
 
 def installed() -> bool:

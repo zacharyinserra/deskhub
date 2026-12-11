@@ -30,7 +30,7 @@ TOOLS = {
 def main():
     args = sys.argv[1:]
     if args and args[0] in TOOLS:
-        sys.argv = [f"deskhub-{args[0]}", *args[1:]]
+        sys.argv = [f"deskhub-cli {args[0]}", *args[1:]]   # argparse shows this as the program name
         importlib.import_module(TOOLS[args[0]]).main()
         return
     if args[:1] == ["-m"] and len(args) > 1:
