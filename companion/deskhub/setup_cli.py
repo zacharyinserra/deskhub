@@ -24,7 +24,7 @@ import httpx
 import tomlkit
 
 from .__main__ import find_config
-from .appdirs import bundle_dir, console_python
+from .appdirs import bundle_dir, companion_command, console_python, tool_command
 from .pages import ALL_PAGES, PAGE_LABELS, enabled_pages, screen_off_minutes
 
 GEOCODE_URL = "https://geocoding-api.open-meteo.com/v1/search"
@@ -216,7 +216,7 @@ def step_units(cfg: str, country: str) -> str:
 def step_clock(cfg: str, heading_too: bool = True) -> str:
     if heading_too:
         heading("Clock")
-        print("The time zone comes from your city (uv run deskhub-setup weather).")
+        print(f"The time zone comes from your city ({tool_command('setup')} weather).")
     is_24 = read_kconfig(cfg, "HUB_24H") == "y"
     return set_kconfig(cfg, "HUB_24H", yes("24-hour clock", is_24))
 
@@ -225,7 +225,7 @@ def step_screen(config_path: pathlib.Path):
     heading("Screen timeout")
     print("The board can turn its screen off when nobody has touched it for a while; a touch,\n"
           "or new media starting, turns it back on. This is apart from screen sleep with the\n"
-          "PC and night mode (uv run deskhub-setup display).")
+          f"PC and night mode ({tool_command('setup')} display).")
     doc = tomlkit.parse(config_path.read_text(encoding="utf-8"))
     current = screen_off_minutes(doc.unwrap())
     minutes = int(ask_number("Turn the screen off after this many idle minutes, 0 = never", current, 0, 240))
@@ -773,7 +773,7 @@ def step_github(config_path: pathlib.Path):
         if not left_out:
             break
     else:
-        print("Home has no free spot for it. Run: uv run deskhub-setup home")
+        print(f"Home has no free spot for it. Run: {tool_command('setup')} home")
         return
     home = doc.get("home") or tomlkit.table()
     arr = tomlkit.array()
@@ -997,7 +997,7 @@ def find_port() -> str | None:
 def step_flash(firmware: pathlib.Path, config_path: pathlib.Path, board_token: str | None = None):
     heading("Build and flash")
     if not yes("Build the firmware and install it on the board now", True):
-        print("Later: uv run deskhub-flash")
+        print(f"Later: {tool_command('flash')}")
         return
     # Over Wi-Fi when the board is reachable (it asks on screen first), else USB.
     from .flash_cli import install
@@ -1095,7 +1095,7 @@ def run_topic(topic: str, config_path: pathlib.Path, firmware: pathlib.Path, raw
     steps[topic]()
     if topic not in ("flash", "startup") and config_path.read_text(encoding="utf-8") != before:
         print("\nSaved. Restart the companion to use it (tray icon > Restart, or stop and start\n"
-              "uv run python -m deskhub).")
+              f"{companion_command()}).")
 
 
 def main():
@@ -1128,7 +1128,7 @@ def main():
     cfg = sdk.read_text(encoding="utf-8") if sdk.is_file() else ""
 
     print("Desk Hub setup. Press Enter to keep the value shown in brackets.\n"
-          "To change one thing later, run: uv run deskhub-setup <topic> (see --help).")
+          f"To change one thing later, run: {tool_command('setup')} <topic> (see --help).")
     cfg = step_wifi(cfg)
     cfg, country = step_location(cfg)
     cfg = step_units(cfg, country)
@@ -1151,7 +1151,7 @@ def main():
 
     step_flash(firmware, config_path, board_token)
     step_startup(config_path)
-    print("\nRestart the companion (uv run python -m deskhub) to pick up calendar or token changes.")
+    print(f"\nRestart the companion ({companion_command()}) to pick up calendar or token changes.")
 
 
 def step_startup(config_path: pathlib.Path):

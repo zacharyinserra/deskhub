@@ -17,6 +17,7 @@ from concurrent.futures import ThreadPoolExecutor
 import websockets
 
 from . import audio_state
+from .appdirs import tool_command
 from .antigravity_usage import AntigravityUsage, antigravity_installed
 from .calendar_feed import fetch_events
 from .claude_alerts import ClaudeAlerts
@@ -165,7 +166,7 @@ class Companion:
             if token:
                 self.github = GitHub(token, accent=str(gcfg.get("colors", "green")).lower() == "accent")
             else:
-                log.info("the GitHub widget or page is on but no token is saved; run: uv run deskhub-setup github")
+                log.info("the GitHub widget or page is on but no token is saved; run: %s github", tool_command("setup"))
         self.connected_once = False
         self.ws = None
         self.loop = None

@@ -9,6 +9,7 @@ import httpx
 import icalendar
 import recurring_ical_events
 
+from .appdirs import tool_command
 from .text import ascii_fold
 
 log = logging.getLogger(__name__)
@@ -102,7 +103,7 @@ def _caldav_events(feed: dict, start: dt.datetime, stop: dt.datetime, now: dt.da
         password = get_caldav_password(username)
     if not password:
         raise RuntimeError(f"no app-specific password stored for {username!r}; "
-                           "run: uv run deskhub-calendars")
+                           f"run: {tool_command('calendars')}")
     wanted = {str(n).strip().casefold() for n in feed.get("calendars") or []}
     color = feed.get("color", "#7c9cff")
     events = []

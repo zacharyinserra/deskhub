@@ -24,6 +24,7 @@ from dataclasses import dataclass, field
 
 from PIL import Image
 
+from .appdirs import tool_command
 from .media import art_frame
 from .text import ascii_fold
 
@@ -474,7 +475,7 @@ def build_servers(entries: list[dict]) -> list:
             continue
         secret = get_secret(url)
         if not secret:
-            log.info("media server %s has no token saved; run: uv run deskhub-setup media", url)
+            log.info("media server %s has no token saved; run: %s media", url, tool_command("setup"))
             continue
         name = str(e.get("name") or kind.title())
         servers.append(PlexServer(url, secret, name, tls_name=str(e.get("tls_name", ""))) if kind == "plex"

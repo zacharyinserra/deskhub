@@ -11,7 +11,7 @@ to the exe) keeps config.toml next to the exe.
 """
 import os
 import pathlib
-import shutil
+import re
 import sys
 
 FROZEN = bool(getattr(sys, "frozen", False))
@@ -51,8 +51,24 @@ def default_config() -> pathlib.Path:
         example = bundle_dir() / "config.example.toml"
         if example.is_file():
             path.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(example, path)
+            path.write_text(release_commands(example.read_text(encoding="utf-8")), encoding="utf-8", newline="")
     return path
+
+
+def tool_command(tool: str, frozen: bool = FROZEN) -> str:
+    """What to type to run a tool (setup, calendars, flash, ...): the release has no uv, only deskhub-cli.exe."""
+    return f"deskhub-cli {tool}" if frozen else f"uv run deskhub-{tool}"
+
+
+def companion_command(frozen: bool = FROZEN) -> str:
+    """What to type to start the companion itself."""
+    return "deskhub.exe" if frozen else "uv run python -m deskhub"
+
+
+def release_commands(text: str) -> str:
+    """Rewrite the `uv run ...` commands in bundled text (the example config) as a release runs them."""
+    text = re.sub(r"uv run deskhub-(\w+)", r"deskhub-cli \1", text)
+    return text.replace("uv run python install_claude.py", "deskhub-cli install_claude.py")
 
 
 def console_python() -> pathlib.Path:
