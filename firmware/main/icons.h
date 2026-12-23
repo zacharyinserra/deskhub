@@ -81,3 +81,13 @@ static const hub_icon_t HUB_ICONS[] = {
 #define ICON_VIDEOCAM          "\xEE\x81\x8B" /* e04b */
 #define ICON_COMMIT            "\xEE\xAB\xB5" /* eaf5 */
 #define ICON_REFRESH          "\xEE\x97\x95" /* e5d5 */
+#define ICON_POWER             "\xEE\x98\xBC" /* e63c */
+#define ICON_BATTERY_0         "\xEE\xAF\x9C" /* ebdc */
+#define ICON_BATTERY_1         "\xEE\xAF\x99" /* ebd9 */
+#define ICON_BATTERY_2         "\xEE\xAF\xA0" /* ebe0 */
+#define ICON_BATTERY_3         "\xEE\xAF\x9D" /* ebdd */
+#define ICON_BATTERY_4         "\xEE\xAF\xA2" /* ebe2 */
+#define ICON_BATTERY_5         "\xEE\xAF\x94" /* ebd4 */
+#define ICON_BATTERY_6         "\xEE\xAF\x92" /* ebd2 */
+#define ICON_BATTERY_FULL      "\xEE\x86\xA4" /* e1a4 */
+#define ICON_BATTERY_CHARGING  "\xEE\x86\xA3" /* e1a3 */

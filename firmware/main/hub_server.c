@@ -6,6 +6,7 @@
 #include <sys/socket.h>
 #include <unistd.h>
 
+#include "battery.h"
 #include "board.h"
 #include "cJSON.h"
 #include "esp_lcd_panel_rgb.h"
@@ -903,6 +904,26 @@ static esp_err_t perf_handler(httpd_req_t *req)
     return httpd_resp_sendstr(req, buf);
 }
 
+// Battery readings. ?mv=3800&ma=500 shows those values for 30 seconds instead of the sensor's.
+static esp_err_t battery_handler(httpd_req_t *req)
+{
+    static const char *const states[] = {"external", "discharging", "charging", "full"};
+    char query[128], mv[8], ma[8];
+    if (!token_ok(req, query, sizeof(query))) return ESP_OK;
+    display_lock();   // the readings are updated from the UI's timer
+    if (httpd_query_key_value(query, "mv", mv, sizeof(mv)) == ESP_OK &&
+        httpd_query_key_value(query, "ma", ma, sizeof(ma)) == ESP_OK) {
+        battery_simulate(atoi(mv), atoi(ma), 30);
+    }
+    battery_t b = battery_get();
+    display_unlock();
+    char buf[128];
+    snprintf(buf, sizeof(buf), "{\"sensor\":%s,\"state\":\"%s\",\"percent\":%d,\"mv\":%d,\"ma\":%d}\n",
+             b.sensor ? "true" : "false", states[b.state], b.percent, b.mv, b.ma);
+    httpd_resp_set_type(req, "application/json");
+    return httpd_resp_sendstr(req, buf);
+}
+
 static void on_close(httpd_handle_t hd, int fd)
 {
     if (fd == s_client) {
@@ -976,6 +997,8 @@ void hub_server_start(void)
     httpd_register_uri_handler(s_server, &tap);
     static const httpd_uri_t perf = {.uri = "/perf", .method = HTTP_GET, .handler = perf_handler};
     httpd_register_uri_handler(s_server, &perf);
+    static const httpd_uri_t battery = {.uri = "/battery", .method = HTTP_GET, .handler = battery_handler};
+    httpd_register_uri_handler(s_server, &battery);
     ota_register(s_server);
     ESP_LOGI(TAG, "listening on :80");
 }
