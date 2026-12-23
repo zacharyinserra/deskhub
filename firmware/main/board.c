@@ -29,7 +29,7 @@ static const char *TAG = "board";
 #define GT911_POINT1  0x814F
 
 static i2c_master_bus_handle_t s_bus;
-static i2c_master_dev_handle_t s_exp_mode, s_exp_out, s_touch;
+static i2c_master_dev_handle_t s_exp_mode, s_exp_out, s_touch, s_ina219;
 static esp_lcd_panel_handle_t s_panel;
 static uint8_t s_exio;
 static bool s_touch_down;
@@ -182,4 +182,47 @@ bool board_touch_read(uint16_t *x, uint16_t *y)
     *x = s_tx;
     *y = s_ty;
     return s_touch_down;
+}
+
+#define INA219_ADDR   0x40
+#define INA219_CONFIG 0x00
+#define INA219_SHUNT  0x01
+#define INA219_BUS    0x02
+// 16 V and +-320 mV ranges, 128-sample averaging, measuring continuously.
+#define INA219_SETUP  0x1FFF
+
+static esp_err_t ina219_read(uint8_t reg, uint16_t *value)
+{
+    uint8_t b[2];
+    esp_err_t err = i2c_master_transmit_receive(s_ina219, &reg, 1, b, sizeof(b), 50);
+    if (err == ESP_OK) *value = (b[0] << 8) | b[1];
+    return err;
+}
+
+bool board_battery_detect(void)
+{
+    if (i2c_master_probe(s_bus, INA219_ADDR, 50) != ESP_OK) return false;
+    if (!s_ina219 && add_dev(INA219_ADDR, &s_ina219) != ESP_OK) return false;
+    uint8_t setup[3] = {INA219_CONFIG, INA219_SETUP >> 8, INA219_SETUP & 0xff};
+    uint16_t v;
+    if (i2c_master_transmit(s_ina219, setup, sizeof(setup), 50) != ESP_OK ||
+        ina219_read(INA219_CONFIG, &v) != ESP_OK || v != INA219_SETUP) {
+        return false;
+    }
+    vTaskDelay(pdMS_TO_TICKS(150));   // the first averaged reading takes 137 ms
+    ESP_LOGI(TAG, "INA219 battery sensor found");
+    return true;
+}
+
+bool board_battery_read(int *mv, int *ma)
+{
+    uint16_t shunt, bus;
+    if (ina219_read(INA219_SHUNT, &shunt) != ESP_OK || ina219_read(INA219_BUS, &bus) != ESP_OK) {
+        return false;
+    }
+    int shunt_10uv = (int16_t)shunt;
+    *ma = shunt_10uv / 10;   // 10 uV steps across 0.1 ohm
+    // The bus voltage is measured on the board's side of the shunt.
+    *mv = (bus >> 3) * 4 + shunt_10uv / 100;
+    return true;
 }

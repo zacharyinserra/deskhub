@@ -4,6 +4,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "battery.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_system.h"
@@ -63,7 +64,7 @@ bool g_pc_online;
 static uint8_t *s_art_buf;
 static lv_obj_t *s_pages[PAGE_COUNT];
 static lv_obj_t *s_nav[PAGE_COUNT];
-static lv_obj_t *s_wifi_icon, *s_pc_icon;
+static lv_obj_t *s_wifi_icon, *s_pc_icon, *s_bat_icon, *s_bat_pct;
 static lv_obj_t *s_nav_logo;   // the AI tab's agent logo
 int g_nav = NAV_LEFT;
 
@@ -494,8 +495,8 @@ static void apply_layout(void)
     // whether 4 or 10 pages are on (capped so a few tabs don't get huge).
     int status = 2 * lv_font_get_line_height(g_icon_24) + 8;
     if (g_nav == NAV_BOTTOM) {
-        // The same idea across the dock's width (the status icons take ~80 px).
-        int avail = 800 - 28 - 40 - (shown + 2) * RAIL_GAP;
+        // The same idea across the dock's width (the status icons take ~120 px).
+        int avail = 800 - 28 - 80 - (shown + 2) * RAIL_GAP;
         int tab_w = shown ? avail / shown : 72;
         if (tab_w > 72) tab_w = 72;
         for (int i = 0; i < PAGE_COUNT; i++) lv_obj_set_size(s_nav[i], tab_w, DOCK_H - 16);
@@ -748,22 +749,64 @@ static void build_rail(lv_obj_t *scr)
     lv_obj_remove_style_all(spacer);
     lv_obj_set_flex_grow(spacer, 1);
     lv_obj_set_size(spacer, 1, 1);
-    lv_obj_t *status = rail;
     const lv_font_t *font = g_icon_24;
+    // The battery's percentage sits beside its icon in a side rail and under it in
+    // the dock, hidden when there is no battery.
+    lv_obj_t *bat = lv_obj_create(rail);
+    lv_obj_remove_style_all(bat);
+    lv_obj_set_size(bat, g_nav == NAV_BOTTOM ? 40 : LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(bat, g_nav == NAV_BOTTOM ? LV_FLEX_FLOW_COLUMN : LV_FLEX_FLOW_ROW);
+    if (g_nav != NAV_BOTTOM) lv_obj_set_style_pad_column(bat, 2, 0);
+    lv_obj_set_flex_align(bat, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_remove_flag(bat, LV_OBJ_FLAG_SCROLLABLE);
+    s_bat_icon = ui_label(bat, g_icon_24, COL_GOOD, ICON_POWER);
+    s_bat_pct = ui_label(bat, g_font_14, COL_MUTED, "");
+    lv_obj_add_flag(s_bat_pct, LV_OBJ_FLAG_HIDDEN);
+    // PC and Wi-Fi: side by side in a side rail. In the dock, a small column at
+    // the end, a size smaller.
+    lv_obj_t *status = lv_obj_create(rail);
+    lv_obj_remove_style_all(status);
+    lv_obj_set_size(status, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(status, g_nav == NAV_BOTTOM ? LV_FLEX_FLOW_COLUMN : LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(status, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_remove_flag(status, LV_OBJ_FLAG_SCROLLABLE);
     if (g_nav == NAV_BOTTOM) {
-        // In the dock: PC above Wi-Fi in a small column at the end, a size smaller.
-        status = lv_obj_create(rail);
-        lv_obj_remove_style_all(status);
-        lv_obj_set_size(status, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
-        lv_obj_set_flex_flow(status, LV_FLEX_FLOW_COLUMN);
-        lv_obj_set_flex_align(status, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
         lv_obj_set_style_pad_row(status, 2, 0);
         lv_obj_set_style_pad_right(status, 4, 0);
-        lv_obj_remove_flag(status, LV_OBJ_FLAG_SCROLLABLE);
         font = g_icon_20;
+    } else {
+        lv_obj_set_style_pad_column(status, 8, 0);
     }
     s_pc_icon = ui_label(status, font, COL_DIM, ICON_DESKTOP_WINDOWS);
     s_wifi_icon = ui_label(status, font, COL_DIM, ICON_WIFI_OFF);
+}
+
+static void battery_refresh(void)
+{
+    static const char *const levels[] = {
+        ICON_BATTERY_0, ICON_BATTERY_1, ICON_BATTERY_2, ICON_BATTERY_3,
+        ICON_BATTERY_4, ICON_BATTERY_5, ICON_BATTERY_6, ICON_BATTERY_FULL,
+    };
+    battery_tick();
+    battery_t b = battery_get();
+    const char *icon = ICON_POWER;
+    uint32_t color = COL_GOOD;
+    if (b.state == BATTERY_CHARGING || b.state == BATTERY_FULL) {
+        icon = ICON_BATTERY_CHARGING;
+    } else if (b.state == BATTERY_DISCHARGING) {
+        icon = levels[(b.percent * 7 + 50) / 100];
+        color = b.percent <= 15 ? COL_BAD : b.percent <= 30 ? COL_WARN : COL_GOOD;
+    }
+    if (strcmp(lv_label_get_text(s_bat_icon), icon) != 0) lv_label_set_text(s_bat_icon, icon);
+    lv_obj_set_style_text_color(s_bat_icon, lv_color_hex(color), 0);
+    if (b.state == BATTERY_EXTERNAL) {
+        lv_obj_add_flag(s_bat_pct, LV_OBJ_FLAG_HIDDEN);
+        return;
+    }
+    char text[8];
+    snprintf(text, sizeof(text), "%d%%", b.percent);
+    if (strcmp(lv_label_get_text(s_bat_pct), text) != 0) lv_label_set_text(s_bat_pct, text);
+    lv_obj_remove_flag(s_bat_pct, LV_OBJ_FLAG_HIDDEN);
 }
 
 static void tick_cb(lv_timer_t *t)
@@ -772,6 +815,8 @@ static void tick_cb(lv_timer_t *t)
     bool wifi = net_connected();
     lv_label_set_text(s_wifi_icon, wifi ? ICON_WIFI : ICON_WIFI_OFF);
     lv_obj_set_style_text_color(s_wifi_icon, lv_color_hex(wifi ? COL_GOOD : COL_BAD), 0);
+
+    battery_refresh();
 
     bool pc = hub_server_pc_online();
     if (pc != g_pc_online) {

@@ -10,6 +10,10 @@ Group bullets under Added, Changed, Fixed or Removed, written for people using t
 
 ## [Unreleased]
 
+### Added
+
+- Battery status next to the Wi-Fi icon: the level while running on a battery, a charging icon while it charges, and a plug when the board runs from USB. The level needs an INA219 sensor wired into the battery lead, because the board can't measure its battery; without one the plug always shows. See [Running on a battery](README.md#running-on-a-battery). Needs new firmware.
+
 ## [0.3.0] - 2026-12-18
 
 ### Added

@@ -79,6 +79,23 @@ Home is a 5 × 3 grid you arrange yourself, with widgets in the sizes you choose
 - A Windows 10/11 PC on the same network. NVIDIA GPU stats need an NVIDIA driver; everything else works on any PC.
 - A **2.4 GHz** Wi-Fi network. The ESP32-S3 can't join 5 GHz networks.
 
+### Running on a battery
+
+The board has a socket for a single-cell 3.7 V lithium battery (MX1.25, 2-pin) and charges it from USB. Use a pack with a protection circuit, and check its plug against the + and - marks beside the socket before connecting it: packs are wired both ways round, and a reversed one can damage the board. Set the battery switch to ON to use it. Waveshare's schematic says to turn the switch OFF when the board is plugged into a computer port that supplies less than 500 mA.
+
+The board can't measure the battery by itself. To see its level and when it is charging, add an INA219 current sensor module (the usual kind, marked R100, at address 0x40):
+
+| INA219 | Connects to |
+| --- | --- |
+| Vin+ | battery + |
+| Vin- | + on the board's battery socket |
+| VCC | 3.3 V (the I2C terminals' VOUT; measure it first, since a resistor on the board can set it to 5 V) |
+| GND, SDA, SCL | the same names on the board's I2C terminals |
+
+The battery's - lead goes straight to the board. The sensor is found on its own within 30 seconds. If the board shows charging while it runs on the battery, swap Vin+ and Vin-. The percentage is an estimate from the battery's voltage.
+
+Without the sensor the status area always shows a plug, even on battery power.
+
 ## Setup
 
 ### 1. Install the tools
@@ -190,7 +207,7 @@ If a new firmware can't start properly, the board goes back to the previous one 
 uv run python -m deskhub
 ```
 
-Within a few seconds the monitor icon near the bottom of the board's sidebar, just above the Wi-Fi icon, turns green. The stats, media and calendar pages then fill in. Leave this window open while you use the board, and run other commands such as `uv run deskhub-calendars` in a second terminal. To have it start by itself instead, hidden in the background, see [Start the companion with Windows](#start-the-companion-with-windows).
+Within a few seconds the monitor icon near the bottom of the board's sidebar, next to the Wi-Fi icon, turns green. The stats, media and calendar pages then fill in. Leave this window open while you use the board, and run other commands such as `uv run deskhub-calendars` in a second terminal. To have it start by itself instead, hidden in the background, see [Start the companion with Windows](#start-the-companion-with-windows).
 
 Options: `--config <path>` uses another config file, `--tray` shows the notification-area icon, `--log <path>` writes a log file, and `-v` logs more detail.
 
@@ -821,6 +838,7 @@ The board also serves a few HTTP endpoints, all of which need the token as `?tok
 | `POST /firmware` | Takes a new firmware image. The board asks on screen before installing it (see [Updating the firmware](#updating-the-firmware)). |
 | `GET /screenshot` | The current screen as a BMP. |
 | `GET /tap?x=…&y=…` | Taps the screen at that point. |
+| `GET /battery` | Battery state and the sensor's readings as JSON. `&mv=3700&ma=900` shows those readings for 30 seconds instead, to try the display without a battery (positive mA means the battery is draining). |
 | `GET /perf` | Rendering stats as JSON (frames per second, frame times). `&full=1` also times a full-screen redraw. |
 
 The board treats the PC as offline once nothing has arrived for 5 seconds. Without the token, other devices on your network can't drive the display or trigger your shortcuts. The traffic is not encrypted, so use a network you trust.
@@ -837,7 +855,7 @@ docs/        screenshots
 - **Build by hand**: in `firmware/`, load ESP-IDF's `export.ps1` (see [Run setup](#3-run-setup)), then run `idf.py build` and `idf.py -p COM5 flash monitor`. The board's settings live in `firmware/sdkconfig`, which holds your Wi-Fi password and is git-ignored.
 - **Tests**: in `companion/`, `uv run python tests/run_all.py` runs every `tests/test_*.py` and lists any that fail; each one also runs on its own. The calendar test starts a local CalDAV server, the printer test uses a tiny local MQTT broker and needs no printer, and `test_setup.py` looks up cities on Open-Meteo, so it needs the internet.
 - **Without the board**: `uv run python tests/fake_hub.py --seconds 10` speaks the board's side of the protocol and checks every message. In a second terminal, run `uv run python -m deskhub --config tests/test_config.toml`.
-- **Debug endpoints**: `/screenshot`, `/tap` and `/perf` on the board; see [How it works](#how-it-works).
+- **Debug endpoints**: `/screenshot`, `/tap`, `/battery` and `/perf` on the board; see [How it works](#how-it-works).
 - **Release build**: `powershell -ExecutionPolicy Bypass -File companion\release\build.ps1` packs the companion with PyInstaller into `companion/release/dist/`. The version comes from `companion/pyproject.toml`.
   - `DeskHub-<version>-portable.zip`: unzip anywhere and run `deskhub.exe --tray`. It keeps `config.toml` next to the exe (delete the `portable` file to use `%APPDATA%\DeskHub` instead).
   - `DeskHub-<version>-setup.exe`: per-user installer (no admin) to `%LOCALAPPDATA%\Programs\DeskHub`, with Start menu entries and an optional start-with-Windows shortcut. Its `config.toml` lives in `%APPDATA%\DeskHub` and survives uninstalling. Building it needs [Inno Setup 6](https://jrsoftware.org/isinfo.php) (`winget install JRSoftware.InnoSetup`); without it the script makes only the zip.
